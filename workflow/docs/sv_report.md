@@ -1,0 +1,70 @@
+# SV report: merged caller table (Excel) + igv-reports review HTML
+
+Switch on with `"run_sv_report": true` in `nf-params.json` (needs `protocol: DNA`, `call_variants: true`, `skip_sv: false`).
+
+## What runs
+
+| Step | Module | Tool (container param) | Output (`<outdir>/…`) |
+|---|---|---|---|
+| unique IDs, plain VCF | `SV_PREPARE_VCF` | python3 (`container_igvreports`) | `sv/<id>.<caller>.prepared.vcf` |
+| merge callers (only if >1 caller) | `JASMINE_MERGE` | Jasmine (`container_jasmine`) | `jasmine/<id>.jasmine.vcf` |
+| annotate / rank | `ANNOTSV` | AnnotSV (`container_annotsv`) | `annotsv/<id>.annotsv.tsv` |
+| table | `SV_TABLE` | python3 stdlib | `sv/<id>.sv_table.xlsx`, `.tsv` |
+| review HTML | `IGV_REPORT` | igv-reports | `igv/<id>.sv_review.html` |
+
+(`publishDir` paths are set in `conf/modules.config`, block `run_sv_report`.)
+
+## Parameters (all optional)
+
+`annotsv_dir` = folder containing `Annotations_Human` (if unset the pipeline tries a one-time install into `annotsv_cache`); `refgene` = UCSC table (if unset it is downloaded from `refgene_url`).
+
+```json
+{
+  "run_sv_report": true,
+  "annotsv_dir": "/nobackup/lab_dworzak/references/annotsv/<version>",
+  "annotsv_cache": "/nobackup/lab_dworzak/references/annotsv-annotations",
+  "skip_annotsv": false,
+  "refgene": "/path/to/hg38.refGene.txt.gz",
+  "sv_rank_weights": "callers=3,support=1,acmg=1,target=2,fusion=3",
+  "igv_top_n": 10,
+  "igv_min_callers": 1,
+  "igv_flanking": 1000,
+  "sv_pass_only": false
+}
+```
+
+Containers are pinned in `nextflow.config` (`container_jasmine`, `container_annotsv`, `container_igvreports`) and pulled once into
+`singularity.cacheDir` (= `$NXF_SINGULARITY_CACHEDIR`). To pull them before the first run and catch a wrong tag early:
+`NXF_SINGULARITY_CACHEDIR=... bin/pull_containers.sh`. Jasmine options: `process { withName: JASMINE_MERGE { ext.args = '...' } }` in `local.config`.
+
+## Excel / TSV columns
+
+`rank, event_id, score, sample, chrom, pos, end, svtype, svlen, chr2, pos2, bnd_orientation, num_callers, callers, max_support_reads`,
+then per caller `<caller>_GT / _support_reads / _depth / _VAF / _QUAL / _FILTER / _id`, then refGene annotation of both breakpoints
+(`bp1_/bp2_` gene, transcript, exon/intron number, strand, other genes, target name), `gene_fusion_like`, `fusion_description`,
+`in_target`, `one_end_off_target`, `annotsv_gene_split`, and all AnnotSV "full" columns (`annotsv|…`). The `README` sheet documents the columns and the run parameters.
+
+## Score
+
+`score = callers*num_callers + support*log2(1+max_support_reads) + acmg*points(AnnotSV ACMG 5/4/3 → 4/3/1) + target*in_target + fusion*gene_fusion_like`
+(weights = `sv_rank_weights`). Rows are sorted by score; the top `igv_top_n` (with ≥ `igv_min_callers` callers) go into the HTML. The weights are a starting
+point, adjust them after looking at real samples.
+
+## Fusion-like view (DNA, no FusionInspector)
+
+FusionInspector/STAR-Fusion need RNA-seq. Here each breakpoint (BND partner, or start/end of DEL/DUP/INV) is mapped to UCSC refGene
+(NM_/NR_ only): gene, transcript, exon/intron number (strand aware), 5'/3'UTR. Different genes at the two ends → `gene_fusion_like = yes`
+and `fusion_description = GENEA(NM_…, intron 3/10) :: GENEB(NM_…, exon 2/8)`. In the HTML a row opens both breakpoints side by side
+(multi-locus view) with the refGene track (gene names + NM_ IDs, exons) and the BAM reads at both breakpoints, also when the partner lies outside the target BED.
+The IGV view does not draw split-read links between the two loci. In-frame / orientation prediction is not done.
+
+## Changes to existing code
+
+* `structural_variant_calling.nf`: previously `ch_sv_calls_vcf` was overwritten by each caller, so only the last caller (debreak) was emitted, and
+  sniffles/sniffles2 shared the same process aliases. Now every caller has its own aliases and the subworkflow emits `ch_sv_calls = [meta, caller, vcf.gz, tbi]`.
+* `conf/modules.config`: dysgu/debreak blocks were gated on `params.variant_caller` (inactive for `structural_variant_caller`) and `ext.args` was a list
+  (printed as `[...]`); now gated on `structural_variant_caller`, args are strings, sniffles2 has publishDir; output files are named `<id>.<caller>.vcf.gz`.
+  **Behaviour change:** debreak now really runs with `--rescue_large_ins --rescue_dup --poa` (what the module author intended).
+* `nextflow.config`: `singularity.cacheDir` uses `$NXF_SINGULARITY_CACHEDIR` if set; new params (see above). `nextflow_schema.json` extended accordingly.
+* `workflows/nanoseq.nf`: parameter checks and the `SV_ANNOTATE_REPORT` call.
+* `assets/NO_MERGED|NO_ANNOTSV|NO_TARGETS`: empty placeholder files for optional inputs.

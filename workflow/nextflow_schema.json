@@ -508,7 +508,7 @@
                 "mosdepth_bed": {
                     "type": "string",
                     "description": "bed file with regions of interest for coverage analysis.",
-					"help_text": "Please check your reference Genome for the correct chromosome names. UCSC/NCBI genomes have the prefix 'chr' in all their chromosome names, ensembl genomes don't.",
+                    "help_text": "Please check your reference Genome for the correct chromosome names. UCSC/NCBI genomes have the prefix 'chr' in all their chromosome names, ensembl genomes don't.",
                     "fa_icon": "fas fa-drafting-compass"
                 },
                 "skip_roi_plotting": {
@@ -600,6 +600,79 @@
                     "help_text": "By default, parameters set as _hidden_ in the schema are not shown on the command line when a user runs with `--help`. Specifying this option will tell the pipeline to show all parameters."
                 }
             }
+        },
+        "sv_report_options": {
+            "title": "SV report options",
+            "type": "object",
+            "description": "Merge, annotate and review structural variants.",
+            "properties": {
+                "run_sv_report": {
+                    "type": "boolean",
+                    "description": "Merge SV callers (Jasmine), annotate (AnnotSV), write Excel table and igv-reports HTML for the top events."
+                },
+                "sv_pass_only": {
+                    "type": "boolean",
+                    "description": "Keep only FILTER=PASS records of each SV caller."
+                },
+                "skip_annotsv": {
+                    "type": "boolean",
+                    "description": "Skip the AnnotSV annotation."
+                },
+                "annotsv_dir": {
+                    "type": "string",
+                    "description": "Folder that contains the installed AnnotSV annotations (Annotations_Human)."
+                },
+                "annotsv_cache": {
+                    "type": "string",
+                    "description": "Folder for the one-time automatic AnnotSV annotation installation (used when annotsv_dir is not set)."
+                },
+                "annotsv_genome_build": {
+                    "type": "string",
+                    "default": "GRCh38",
+                    "description": "Genome build passed to AnnotSV."
+                },
+                "refgene": {
+                    "type": "string",
+                    "description": "UCSC refGene.txt.gz of the genome build used for alignment. Downloaded from refgene_url if not set."
+                },
+                "refgene_url": {
+                    "type": "string",
+                    "default": "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/refGene.txt.gz",
+                    "description": "Download location of the refGene table."
+                },
+                "sv_rank_weights": {
+                    "type": "string",
+                    "default": "callers=3,support=1,acmg=1,target=2,fusion=3",
+                    "description": "Weights of the SV prioritisation score: callers, support, acmg, target, fusion."
+                },
+                "igv_top_n": {
+                    "type": "integer",
+                    "default": 10,
+                    "description": "Number of top ranked events shown in the igv-reports HTML."
+                },
+                "igv_min_callers": {
+                    "type": "integer",
+                    "default": 1,
+                    "description": "Minimum number of supporting callers for an event to enter the igv-reports HTML."
+                },
+                "igv_flanking": {
+                    "type": "integer",
+                    "default": 1000,
+                    "description": "Bases shown around each breakpoint in the igv-reports HTML."
+                },
+                "container_jasmine": {
+                    "type": "string",
+                    "description": "Pinned container image for Jasmine."
+                },
+                "container_annotsv": {
+                    "type": "string",
+                    "description": "Pinned container image for AnnotSV."
+                },
+                "container_igvreports": {
+                    "type": "string",
+                    "description": "Pinned container image for igv-reports (python3 + pysam)."
+                }
+            }
         }
     },
     "allOf": [
@@ -644,6 +717,9 @@
         },
         {
             "$ref": "#/definitions/generic_options"
+        },
+        {
+            "$ref": "#/definitions/sv_report_options"
         }
     ]
 }

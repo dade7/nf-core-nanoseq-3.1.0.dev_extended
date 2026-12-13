@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""
+Replace the small default table of an igv-reports HTML (created with --tabulator
+from a BEDPE file whose name column is the event_id) by the full SV table, so
+that the interactive table has the same filterable columns as the Excel sheet.
+Clicking a row still loads the embedded IGV view, because only the cell
+contents are exchanged, the unique_id column (link to the IGV session) is kept.
+"""
+import argparse
+import json
+import re
+import sys
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--html", required=True)
+    ap.add_argument("--rows", required=True, help="*.top_events.rows.json from sv_merge_table.py")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+
+    html = open(a.html).read()
+    m = re.search(r"const tableJson = (\{.*?\})\s*\n", html)
+    if not m:
+        sys.exit("tableJson not found - igv-reports version not supported")
+    old = json.loads(m.group(1))
+    new = json.load(open(a.rows))
+    name_i = old["headers"].index("Name")
+    id_i = new["headers"].index("event_id")
+    by_id = {r[id_i]: r for r in new["rows"]}
+    rows = []
+    for r in old["rows"]:
+        full = by_id.get(r[name_i])
+        if full is None:
+            sys.exit("event %s missing in rows json" % r[name_i])
+        rows.append([r[0]] + full)
+    table = {"headers": ["unique_id"] + new["headers"], "rows": rows}
+    # json.dumps escapes nothing dangerous for a <script> block except '</'
+    payload = json.dumps(table).replace("</", "<\\/")
+    html = html[: m.start(1)] + payload + html[m.end(1):]
+    open(a.out, "w").write(html)
+
+
+if __name__ == "__main__":
+    main()

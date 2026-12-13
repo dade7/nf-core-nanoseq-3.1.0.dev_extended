@@ -101,6 +101,21 @@ if (!params.skip_quantification) {
     }
 }
 
+if (params.run_sv_report) {
+    if (!params.call_variants || params.skip_sv || params.protocol != 'DNA') {
+        exit 1, "run_sv_report needs protocol 'DNA', call_variants=true and structural variant calling (skip_sv=false)."
+    }
+    if (params.skip_alignment) {
+        exit 1, "run_sv_report needs the aligned bam file for the IGV report and cannot be used when skipping alignment."
+    }
+    if (!params.refgene && !params.refgene_url) {
+        exit 1, "Please provide a UCSC refGene table (--refgene) or --refgene_url."
+    }
+    if (!params.skip_annotsv && !params.annotsv_dir && !params.annotsv_cache) {
+        exit 1, "AnnotSV needs --annotsv_dir (installed annotations) or --annotsv_cache (folder for the one-time automatic installation). Use --skip_annotsv to skip it."
+    }
+}
+
 if (params.run_vcfpostprocess) {
 	if (!params.annotation_hub) {
 		exit 1, "Ensembl annotation hub location. Is obligatory for remapping."
@@ -161,6 +176,7 @@ include { DIFFERENTIAL_DESEQ2_DEXSEQ       } from '../subworkflows/local/differe
 include { RNA_MODIFICATION_XPORE_M6ANET    } from '../subworkflows/local/rna_modifications_xpore_m6anet'
 include { RNA_FUSIONS_JAFFAL               } from '../subworkflows/local/rna_fusions_jaffal'
 include { VCF_POSTPROCESS                  } from '../subworkflows/local/vcf_postprocess'
+include { SV_ANNOTATE_REPORT               } from '../subworkflows/local/sv_annotate_report'
 ////////////////////////////////////////////////////
 /* --    IMPORT NF-CORE MODULES/SUBWORKFLOWS   -- */
 ////////////////////////////////////////////////////
@@ -412,6 +428,14 @@ workflow NANOSEQ{
             if (!params.skip_sv) {
                 STRUCTURAL_VARIANT_CALLING ( ch_view_sortbam, ch_fasta.map{ it [1] }, ch_fai.map{ it [1] } )
                 ch_software_versions = ch_software_versions.mix(STRUCTURAL_VARIANT_CALLING.out.ch_versions.first().ifEmpty(null))
+
+                /*
+                * SUBWORKFLOW: merge callers, annotate (AnnotSV), Excel table and igv-reports review HTML
+                */
+                if (params.run_sv_report) {
+                    SV_ANNOTATE_REPORT ( STRUCTURAL_VARIANT_CALLING.out.ch_sv_calls, ch_view_sortbam, ch_fasta.map{ it [1] }, ch_fai.map{ it [1] } )
+                    ch_software_versions = ch_software_versions.mix(SV_ANNOTATE_REPORT.out.ch_versions.first().ifEmpty(null))
+                }
             }
         }
 
