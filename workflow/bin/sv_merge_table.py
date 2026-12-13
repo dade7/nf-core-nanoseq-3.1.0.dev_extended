@@ -369,6 +369,7 @@ DOC = OrderedDict([
     ("chr2 / pos2 + bp2_*", "Second breakpoint (partner of a BND, otherwise the end of the event) followed by its refGene annotation."),
     ("bnd_orientation", "ALT notation of a BND record (shows which sides of the breakpoints are joined)."),
     ("num_callers / num_callers_pass / callers", "Number of callers that support this event (after Jasmine merging), how many of them flag their record PASS (their own FILTER column), and their names."),
+    ("repeat_flag", "Non-empty for INS/DEL whose inserted/deleted sequence is a tandem repeat (self-similarity >= 0.70 at a period of 1-60 bp, sequences >= 30 bp) or whose dysgu RPOLY covers >= 60% of the length. Such events are penalised in the score (weight 'repeat', default 8; set repeat=0 to switch it off)."),
     ("max_support_reads", "Highest number of supporting reads reported by any caller."),
     ("<caller>_GT / _support_reads / _depth / _VAF / _QUAL / _FILTER / _id", "Per-caller genotype, supporting reads, depth, variant allele fraction, quality, filter and original record ID."),
     ("bp1_* / bp2_*", "UCSC refGene annotation of each breakpoint: gene, transcript (NM_/NR_), exon/intron number, strand, other overlapping genes."),
@@ -377,6 +378,45 @@ DOC = OrderedDict([
     ("AnnotSV columns", "Everything AnnotSV reports for the SV (ACMG class, ranking score, gene/exon overlap, pLI, ClinGen, gnomAD-SV, DGV, ...), 'full' mode, one row per SV."),
     ("annotsv_gene_split", "Gene|transcript|location summary from AnnotSV 'split' mode (one entry per overlapped transcript)."),
 ])
+
+
+SEQ_RE = re.compile(r"^[ACGTNacgtn]+$")
+
+
+def tandem_similarity(seq, max_period=60, cap=2000):
+    """Best self-similarity of seq with itself shifted by 1..max_period bases (1.0 = perfect tandem repeat,
+    ~0.25-0.4 = random sequence). Returns (similarity, period)."""
+    seq = seq.upper()[:cap]
+    n = len(seq)
+    best = (0.0, None)
+    for p in range(1, min(max_period, n // 2) + 1):
+        same = sum(1 for i in range(n - p) if seq[i] == seq[i + p])
+        sim = same / float(n - p)
+        if sim > best[0]:
+            best = (sim, p)
+    return best
+
+
+def repeat_call(ev, members, min_len=30, min_sim=0.70, min_rpoly=0.6):
+    """Flag repeat-driven INS/DEL: tandem-repeat-like inserted/deleted sequence (from the VCF REF/ALT sequence)
+    or a high dysgu RPOLY fraction. Returns (flag text, period or None)."""
+    if ev["svtype"] not in ("INS", "DEL"):
+        return "", None
+    recs = [ev] + list(members.values())
+    seqs = []
+    for r in recs:
+        cand = r["alt"] if r["svtype"] == "INS" else r["ref"]
+        if SEQ_RE.match(cand or "") and len(cand) >= min_len:
+            seqs.append(cand[1:] if r["svtype"] == "INS" and len(cand) > 1 else cand)  # drop the anchor base
+    if seqs:
+        sim, period = tandem_similarity(max(seqs, key=len))
+        if sim >= min_sim:
+            return "tandem repeat (period %d, similarity %.2f)" % (period, sim), period
+    for r in recs:
+        rp, ln = to_num(r["info"].get("RPOLY")), r["svlen"]
+        if rp and ln and rp / float(ln) >= min_rpoly:
+            return "repeat (dysgu RPOLY %d of %d bp)" % (rp, ln), None
+    return "", None
 
 
 def acmg_points(val):
@@ -457,6 +497,7 @@ def main():
         row["chr2"], row["pos2"] = ev["chr2"], ev["pos2"]
         row["bnd_orientation"] = ev["alt"] if BND_RE.search(ev["alt"]) else ""
         names = [c for c in callers if c in members]
+        row["repeat_flag"], _ = repeat_call(ev, members)
         row["num_callers"], row["callers"] = len(names), ",".join(names)
         supports = [caller_metrics(members[c])["support_reads"] or 0 for c in names]
         row["max_support_reads"] = max(supports) if supports else None
@@ -497,7 +538,8 @@ def main():
             + weights.get("support", 0) * math.log2(1 + (row["max_support_reads"] or 0))
             + weights.get("acmg", 0) * acmg
             + weights.get("target", 0) * (1 if row["in_target"] == "yes" else 0)
-            + weights.get("fusion", 0) * (1 if fl else 0), 2)
+            + weights.get("fusion", 0) * (1 if fl else 0)
+            - weights.get("repeat", 8.0) * (1 if row["repeat_flag"] else 0), 2)
         rows.append(row)
 
     rows.sort(key=lambda r: (-r["score"], r["chrom"], r["pos"]))
@@ -508,7 +550,7 @@ def main():
                   "chrom", "pos", "end", "bp1_gene", "bp1_transcript", "bp1_feature", "bp1_strand",
                   "svtype", "svlen",
                   "chr2", "pos2", "bp2_gene", "bp2_transcript", "bp2_feature", "bp2_strand",
-                  "bnd_orientation", "num_callers", "num_callers_pass", "callers", "max_support_reads"]
+                  "bnd_orientation", "num_callers", "num_callers_pass", "callers", "max_support_reads", "repeat_flag"]
     ordered = []
     for r in rows:
         o = OrderedDict((k, r[k]) for k in cols_front)
@@ -528,7 +570,7 @@ def main():
     readme += [["", ""], ["Run parameters", ""],
                ["sample", a.sample], ["callers", ",".join(callers)], ["merged by Jasmine", "yes" if a.merged else "no"],
                ["AnnotSV", "yes" if a.annotsv else "no"], ["refGene", "yes" if a.refgene else "no"],
-               ["score weights", a.weights], ["score formula", "callers*num_callers + support*log2(1+max_support_reads) + acmg*points(ACMG class 5/4/3 -> 4/3/1) + target*in_target + fusion*gene_fusion_like"]]
+               ["score weights", a.weights], ["score formula", "callers*num_callers + support*log2(1+max_support_reads) + acmg*points(ACMG class 5/4/3 -> 4/3/1) + target*in_target + fusion*gene_fusion_like - repeat*repeat_flag (repeat default 8)"]]
     write_xlsx(a.prefix + ".sv_table.xlsx", [("SV_table", header, table, True), ("README", readme[0], readme[1:], False)])
 
     # ---------------------------------------------------------------- igv inputs
@@ -560,6 +602,8 @@ def main():
         rgb = colours.get(cls, "90,90,90")
         label = "%s %s%s %d/%d" % (r["event_id"], cls, (" %dbp" % r["svlen"]) if r["svlen"] else "",
                                    r["num_callers"], len(callers))
+        if r["repeat_flag"]:
+            label += " repeat"
         if cls == "TRA":
             feats.append((r["chrom"], r["pos"] - 1, r["pos"], label + " ->%s:%d" % (r["chr2"], r["pos2"]), rgb))
             feats.append((r["chr2"], r["pos2"] - 1, r["pos2"], label + " ->%s:%d" % (r["chrom"], r["pos"]), rgb))

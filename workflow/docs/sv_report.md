@@ -52,6 +52,7 @@ point, adjust them after looking at real samples.
 
 In the HTML tracks are ordered: refGene (exons, NM_ IDs) / SV calls of the table (coloured by type: DEL red, INS purple, DUP green, INV orange, TRA black) / coverage + reads.
 `num_callers_pass` counts the callers whose own FILTER is PASS.
+`repeat_flag` marks INS/DEL whose sequence is a tandem repeat (or dysgu RPOLY covers >=60% of the length); they lose `repeat` points (default 8, `sv_rank_weights` key `repeat=`, `repeat=0` disables).
 
 ## Fusion-like view (DNA, no FusionInspector)
 
