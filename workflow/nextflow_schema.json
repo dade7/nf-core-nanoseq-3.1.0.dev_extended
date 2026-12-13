@@ -660,6 +660,11 @@
                     "default": 1000,
                     "description": "Bases shown around each breakpoint in the igv-reports HTML."
                 },
+                "igv_groups": {
+                    "type": "string",
+                    "default": "DEL,DUP,INS,INV,TRA",
+                    "description": "Event classes for which an extra igv-reports HTML with the top igv_top_n events is written (TRA = translocation/BND)."
+                },
                 "container_jasmine": {
                     "type": "string",
                     "description": "Pinned container image for Jasmine."

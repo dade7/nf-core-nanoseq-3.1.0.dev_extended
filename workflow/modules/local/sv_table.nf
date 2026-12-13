@@ -14,7 +14,7 @@ process SV_TABLE {
     output:
     tuple val(meta), path("*.sv_table.xlsx")        , emit: xlsx
     tuple val(meta), path("*.sv_table.tsv")         , emit: tsv
-    tuple val(meta), path("*.top_events.bedpe"), path("*.top_events.rows.json"), path("*.igv_filter.yaml"), emit: top
+    tuple val(meta), path("*.top_events.*.bedpe"), path("*.top_events.*.rows.json"), path("*.igv_filter.yaml"), path("*.sv_track.bed"), emit: top
     path "versions.yml"                             , emit: versions
 
     when:
@@ -35,6 +35,8 @@ process SV_TABLE {
         --weights '${params.sv_rank_weights}' \\
         --top-n ${params.igv_top_n} \\
         --min-callers ${params.igv_min_callers} \\
+        --view-flank ${params.igv_flanking} \\
+        --groups '${params.igv_groups ?: 'DEL,DUP,INS,INV,TRA'}' \\
         --prefix ${meta.id}
 
     cat <<-END_VERSIONS > versions.yml

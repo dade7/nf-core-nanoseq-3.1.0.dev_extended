@@ -1,6 +1,8 @@
-// Standalone igv-reports HTML for the top events: interactive table (same columns as the Excel sheet),
-// click a row -> IGV view of both breakpoints (multi-locus for translocations / distant breakpoints) with
-// the supporting reads (BAM slices) and the refGene track (gene names, exons, NM_ transcript IDs).
+// Standalone igv-reports HTML files: one for the overall top events (ALL) and one per event class
+// (top_DEL, top_INS, top_TRA). Interactive table (same columns as the Excel sheet); a click on a row
+// opens the IGV view of both breakpoints (multi-locus for translocations / distant breakpoints) with, from top to
+// bottom: refGene (gene names, exons, NM_ IDs), the SV calls of the merged table (coloured features), and the
+// supporting reads (BAM slice with coverage).
 process IGV_REPORT {
     tag "$meta.id"
     label 'process_single'
@@ -8,15 +10,15 @@ process IGV_REPORT {
     container "${ params.container_igvreports }"
 
     input:
-    tuple val(meta), path(bedpe), path(rows_json), path(filter_yaml), path(bam), path(bai)
+    tuple val(meta), path(bedpes), path(rows_jsons), path(filter_yaml), path(sv_track), path(bam), path(bai)
     path refgene_bed
     path refgene_tbi
     path fasta
     path fai
 
     output:
-    tuple val(meta), path("*.sv_review.html"), emit: html
-    path "versions.yml"                      , emit: versions
+    tuple val(meta), path("*.sv_review*.html"), emit: html
+    path "versions.yml"                       , emit: versions
 
     when:
     task.ext.when == null || task.ext.when
@@ -24,20 +26,35 @@ process IGV_REPORT {
     script:
     def args = task.ext.args ?: ''
     """
-    if [ -s $bedpe ]; then
-        create_report $bedpe \\
-            --fasta $fasta \\
-            --tracks $bam $refgene_bed \\
-            --flanking ${params.igv_flanking} \\
-            --tabulator --merge-overlaps \\
-            --filter-config $filter_yaml \\
-            --title "${meta.id} - SV review" \\
-            --output raw.html \\
-            $args
-        sv_igv_postprocess.py --html raw.html --rows $rows_json --out ${meta.id}.sv_review.html
-    else
-        echo "<html><body><h3>${meta.id}: no structural variants passed the selection (igv_min_callers=${params.igv_min_callers})</h3></body></html>" > ${meta.id}.sv_review.html
-    fi
+    # track order in the HTML = order below: genes on top, SV calls, then coverage + reads
+    cat > tracks.json <<'EOF'
+    [
+      {"name": "refGene", "url": "$refgene_bed", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 1},
+      {"name": "SV calls (merged table)", "url": "$sv_track", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 2},
+      {"name": "${meta.id}", "url": "$bam", "format": "bam", "type": "alignment", "order": 3}
+    ]
+    EOF
+
+    for bp in *.top_events.*.bedpe; do
+        g=\${bp##*.top_events.}; g=\${g%.bedpe}
+        rows=${meta.id}.top_events.\$g.rows.json
+        if [ "\$g" = "ALL" ]; then out=${meta.id}.sv_review.html; else out=${meta.id}.sv_review.top_\$g.html; fi
+        if [ -s \$bp ]; then
+            create_report \$bp \\
+                --fasta $fasta \\
+                --track-config tracks.json \\
+                --flanking ${params.igv_flanking} \\
+                --tabulator --merge-overlaps \\
+                --filter-config $filter_yaml \\
+                --title "${meta.id} - SV review (\$g)" \\
+                --output raw.\$g.html \\
+                $args
+            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --out \$out
+            rm raw.\$g.html
+        else
+            echo "<html><body><h3>${meta.id}: no \$g structural variants passed the selection (igv_min_callers=${params.igv_min_callers})</h3></body></html>" > \$out
+        fi
+    done
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

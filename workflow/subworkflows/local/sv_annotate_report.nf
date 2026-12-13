@@ -101,7 +101,6 @@ workflow SV_ANNOTATE_REPORT {
      */
     ch_igv_in = SV_TABLE.out.top
         .join( ch_bam.map { meta, sizes, is_tx, bam, bai -> [ meta, bam, bai ] } )
-        .map { meta, bedpe, rows, yaml, bam, bai -> [ meta, bedpe, rows, yaml, bam, bai ] }
     IGV_REPORT( ch_igv_in, REFGENE_PREP.out.bed, REFGENE_PREP.out.tbi, ch_fasta, ch_fai )
     ch_versions = ch_versions.mix(IGV_REPORT.out.versions.first())
 

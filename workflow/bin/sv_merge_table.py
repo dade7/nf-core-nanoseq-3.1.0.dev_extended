@@ -364,11 +364,11 @@ DOC = OrderedDict([
     ("event_id", "Event identifier used in this report and in the igv-reports HTML."),
     ("score", "Prioritisation score = weighted sum of the components below (weights in the 'Run parameters' block)."),
     ("sample", "Sample name."),
-    ("chrom / pos / end", "First breakpoint and end of the event (1-based). For BND/translocations 'end' = pos."),
+    ("chrom / pos / end + bp1_*", "First breakpoint and end of the event (1-based) followed by the refGene annotation of the first breakpoint (gene, transcript, exon/intron number, strand). For BND/translocations 'end' = pos."),
     ("svtype / svlen", "SV type (DEL, INS, DUP, INV, BND) and length in bp."),
-    ("chr2 / pos2", "Second breakpoint (partner of a BND, otherwise the end of the event)."),
+    ("chr2 / pos2 + bp2_*", "Second breakpoint (partner of a BND, otherwise the end of the event) followed by its refGene annotation."),
     ("bnd_orientation", "ALT notation of a BND record (shows which sides of the breakpoints are joined)."),
-    ("num_callers / callers", "Number and names of callers that support this event (after Jasmine merging)."),
+    ("num_callers / num_callers_pass / callers", "Number of callers that support this event (after Jasmine merging), how many of them flag their record PASS (their own FILTER column), and their names."),
     ("max_support_reads", "Highest number of supporting reads reported by any caller."),
     ("<caller>_GT / _support_reads / _depth / _VAF / _QUAL / _FILTER / _id", "Per-caller genotype, supporting reads, depth, variant allele fraction, quality, filter and original record ID."),
     ("bp1_* / bp2_*", "UCSC refGene annotation of each breakpoint: gene, transcript (NM_/NR_), exon/intron number, strand, other overlapping genes."),
@@ -395,6 +395,10 @@ def main():
     ap.add_argument("--weights", default="callers=3,support=1,acmg=1,target=2,fusion=3")
     ap.add_argument("--top-n", type=int, default=10)
     ap.add_argument("--min-callers", type=int, default=1)
+    ap.add_argument("--view-flank", type=int, default=1000,
+                    help="bp added on each side of the breakpoint(s) for the initial IGV view")
+    ap.add_argument("--groups", default="DEL,DUP,INS,INV,TRA",
+                    help="extra top-N selections per event class (DEL, INS, TRA = translocation/BND, DUP, INV); ALL is always written")
     ap.add_argument("--max-single-view", type=int, default=10000,
                     help="same-chromosome events up to this span are shown as one locus")
     ap.add_argument("--prefix", required=True)
@@ -456,6 +460,7 @@ def main():
         row["num_callers"], row["callers"] = len(names), ",".join(names)
         supports = [caller_metrics(members[c])["support_reads"] or 0 for c in names]
         row["max_support_reads"] = max(supports) if supports else None
+        row["num_callers_pass"] = sum(1 for c in names if members[c]["filter"] in (".", "PASS"))
         for c in callers:
             met = caller_metrics(members[c]) if c in members else {}
             row["%s_GT" % c] = met.get("GT")
@@ -499,8 +504,11 @@ def main():
     for i, r in enumerate(rows, 1):
         r["rank"] = i
         r["event_id"] = "SV%05d" % i
-    cols_front = ["rank", "event_id", "score", "sample", "chrom", "pos", "end", "svtype", "svlen", "chr2", "pos2",
-                  "bnd_orientation", "num_callers", "callers", "max_support_reads"]
+    cols_front = ["rank", "event_id", "score", "sample",
+                  "chrom", "pos", "end", "bp1_gene", "bp1_transcript", "bp1_feature", "bp1_strand",
+                  "svtype", "svlen",
+                  "chr2", "pos2", "bp2_gene", "bp2_transcript", "bp2_feature", "bp2_strand",
+                  "bnd_orientation", "num_callers", "num_callers_pass", "callers", "max_support_reads"]
     ordered = []
     for r in rows:
         o = OrderedDict((k, r[k]) for k in cols_front)
@@ -524,24 +532,52 @@ def main():
     write_xlsx(a.prefix + ".sv_table.xlsx", [("SV_table", header, table, True), ("README", readme[0], readme[1:], False)])
 
     # ---------------------------------------------------------------- igv inputs
-    top = [r for r in rows if r["num_callers"] >= a.min_callers][: a.top_n]
-    with open(a.prefix + ".top_events.bedpe", "w") as fh:
-        for r in top:
-            c1, p1, c2, p2 = r["chrom"], r["pos"], r["chr2"], r["pos2"]
-            if c1 == c2 and abs(p2 - p1) <= a.max_single_view:
-                lo, hi = min(p1, p2), max(p1, p2, p1 + 1)
-                fh.write("\t".join(map(str, [c1, lo - 1, hi, c2, lo - 1, hi, r["event_id"], r["score"], ".", "."])) + "\n")
-            else:
-                fh.write("\t".join(map(str, [c1, p1 - 1, p1, c2, p2 - 1, p2, r["event_id"], r["score"], ".", "."])) + "\n")
-    with open(a.prefix + ".top_events.rows.json", "w") as fh:
-        json.dump({"headers": header, "rows": [[r.get(h) for h in header] for r in top]}, fh)
+    def sv_class(r):
+        return "TRA" if (r["svtype"] in ("BND", "TRA") or r["chrom"] != r["chr2"]) else r["svtype"]
+
+    eligible = [r for r in rows if r["num_callers"] >= a.min_callers]
+    selections = OrderedDict([("ALL", eligible[: a.top_n])])
+    for g in [x.strip().upper() for x in a.groups.split(",") if x.strip()]:
+        selections[g] = [r for r in eligible if sv_class(r) == g][: a.top_n]
+    for g, top in selections.items():
+        with open("%s.top_events.%s.bedpe" % (a.prefix, g), "w") as fh:
+            for r in top:
+                c1, p1, c2, p2 = r["chrom"], r["pos"], r["chr2"], r["pos2"]
+                fl = a.view_flank
+                if c1 == c2 and abs(p2 - p1) <= a.max_single_view:
+                    lo, hi = min(p1, p2) - fl, max(p1, p2, p1 + 1) + fl
+                    fh.write("\t".join(map(str, [c1, max(lo - 1, 0), hi, c2, max(lo - 1, 0), hi, r["event_id"], r["score"], ".", "."])) + "\n")
+                else:
+                    fh.write("\t".join(map(str, [c1, max(p1 - fl - 1, 0), p1 + fl, c2, max(p2 - fl - 1, 0), p2 + fl, r["event_id"], r["score"], ".", "."])) + "\n")
+        with open("%s.top_events.%s.rows.json" % (a.prefix, g), "w") as fh:
+            json.dump({"headers": header, "rows": [[r.get(h) for h in header] for r in top]}, fh)
+
+    # variant track for IGV: every event as a coloured feature between the gene track and the reads
+    colours = {"DEL": "200,30,30", "INS": "120,40,170", "DUP": "30,140,60", "INV": "230,140,0", "TRA": "20,20,20"}
+    feats = []
+    for r in rows:
+        cls = sv_class(r)
+        rgb = colours.get(cls, "90,90,90")
+        label = "%s %s%s %d/%d" % (r["event_id"], cls, (" %dbp" % r["svlen"]) if r["svlen"] else "",
+                                   r["num_callers"], len(callers))
+        if cls == "TRA":
+            feats.append((r["chrom"], r["pos"] - 1, r["pos"], label + " ->%s:%d" % (r["chr2"], r["pos2"]), rgb))
+            feats.append((r["chr2"], r["pos2"] - 1, r["pos2"], label + " ->%s:%d" % (r["chrom"], r["pos"]), rgb))
+        elif cls == "INS":
+            feats.append((r["chrom"], r["pos"] - 1, r["pos"], label, rgb))
+        else:
+            feats.append((r["chrom"], r["pos"] - 1, max(r["end"], r["pos"]), label, rgb))
+    feats.sort(key=lambda f: (f[0], f[1], f[2]))
+    with open(a.prefix + ".sv_track.bed", "w") as fh:
+        for c, st, en, nm, rgb in feats:
+            fh.write("\t".join(map(str, [c, st, en, nm, 0, ".", st, en, rgb])) + "\n")
     num_cols = [h for h in header if rows and all(isinstance(r.get(h), (int, float)) or r.get(h) in (None, "") for r in rows)
                 and any(isinstance(r.get(h), (int, float)) for r in rows)]
     with open(a.prefix + ".igv_filter.yaml", "w") as fh:
         fh.write("columns:\n")
         for h in num_cols:
             fh.write('  "%s":\n    type: number\n' % h)
-    sys.stderr.write("%d events, %d selected for IGV review\n" % (len(rows), len(top)))
+    sys.stderr.write("%d events; IGV review selections: %s\n" % (len(rows), ", ".join("%s=%d" % (g, len(t)) for g, t in selections.items())))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ Switch on with `"run_sv_report": true` in `nf-params.json` (needs `protocol: DNA
 | merge callers (only if >1 caller) | `JASMINE_MERGE` | Jasmine (`container_jasmine`) | `jasmine/<id>.jasmine.vcf` |
 | annotate / rank | `ANNOTSV` | AnnotSV (`container_annotsv`) | `annotsv/<id>.annotsv.tsv` |
 | table | `SV_TABLE` | python3 stdlib | `sv/<id>.sv_table.xlsx`, `.tsv` |
-| review HTML | `IGV_REPORT` | igv-reports | `igv/<id>.sv_review.html` |
+| review HTML | `IGV_REPORT` | igv-reports | `igv/<id>.sv_review.html` (overall top N) and `<id>.sv_review.top_<DEL|DUP|INS|INV|TRA>.html` (top N per class, `igv_groups`) |
 
 (`publishDir` paths are set in `conf/modules.config`, block `run_sv_report`.)
 
@@ -49,6 +49,9 @@ then per caller `<caller>_GT / _support_reads / _depth / _VAF / _QUAL / _FILTER 
 `score = callers*num_callers + support*log2(1+max_support_reads) + acmg*points(AnnotSV ACMG 5/4/3 → 4/3/1) + target*in_target + fusion*gene_fusion_like`
 (weights = `sv_rank_weights`). Rows are sorted by score; the top `igv_top_n` (with ≥ `igv_min_callers` callers) go into the HTML. The weights are a starting
 point, adjust them after looking at real samples.
+
+In the HTML tracks are ordered: refGene (exons, NM_ IDs) / SV calls of the table (coloured by type: DEL red, INS purple, DUP green, INV orange, TRA black) / coverage + reads.
+`num_callers_pass` counts the callers whose own FILTER is PASS.
 
 ## Fusion-like view (DNA, no FusionInspector)
 
