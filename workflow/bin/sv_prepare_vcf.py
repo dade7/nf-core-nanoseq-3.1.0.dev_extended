@@ -17,6 +17,7 @@ import re
 import sys
 
 BND_RE = re.compile(r"[\[\]]([^\[\]:]+):(\d+)[\[\]]")
+CONTIG_RE = re.compile(r"##contig=<ID=([^,>]+).*?length=(\d+)")
 
 
 def open_text(path):
@@ -34,10 +35,14 @@ def main():
     ap.add_argument("--pass-only", action="store_true", help="keep FILTER == PASS or '.' only")
     args = ap.parse_args()
 
-    n_in = n_out = 0
+    n_in = n_out = n_invalid = 0
+    contigs = {}
     with open_text(args.vcf) as fin, open(args.out, "w") as fout:
         for line in fin:
             if line.startswith("##"):
+                m = CONTIG_RE.match(line)
+                if m:
+                    contigs[m.group(1)] = int(m.group(2))
                 fout.write(line)
                 continue
             if line.startswith("#"):
@@ -63,6 +68,21 @@ def main():
                 order.append(k)
             alt = f[4]
             pos = int(f[1])
+            # drop calls with coordinates outside the chromosome (e.g. a dysgu artifact with END = 2*POS)
+            bad = f[0] in contigs and pos > contigs[f[0]]
+            try:
+                if "END" in info and f[0] in contigs and int(info["END"]) > contigs[f[0]]:
+                    bad = True
+            except ValueError:
+                pass
+            mb = BND_RE.search(alt)
+            if mb and mb.group(1) in contigs and int(mb.group(2)) > contigs[mb.group(1)]:
+                bad = True
+            if bad:
+                n_invalid += 1
+                n_out -= 1
+                sys.stderr.write("dropped invalid coordinates: %s %s %s\n" % (f[0], f[1], f[7][:120]))
+                continue
             if "SVTYPE" not in info:
                 if BND_RE.search(alt):
                     info["SVTYPE"] = "BND"
@@ -92,7 +112,7 @@ def main():
             f[2] = "%s:%d" % (args.caller, n_out)
             f[7] = ";".join(k if info[k] is True else "%s=%s" % (k, info[k]) for k in order)
             fout.write("\t".join(f) + "\n")
-    sys.stderr.write("%s: %d records read, %d written\n" % (args.caller, n_in, n_out))
+    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig)\n" % (args.caller, n_in, n_out, n_invalid))
 
 
 if __name__ == "__main__":

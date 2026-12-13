@@ -415,7 +415,8 @@ def main():
     if a.merged:
         for m in parse_vcf(a.merged):
             vec = str(m["info"].get("SUPP_VEC", ""))
-            idlist = [x for x in str(m["info"].get("IDLIST", "")).replace(";", ",").split(",") if x]
+            # Jasmine may prefix IDs with the file index ("0_dysgu:577"); strip it to get the original ID
+            idlist = [re.sub(r"^\d+_", "", x) for x in str(m["info"].get("IDLIST", "")).replace(";", ",").split(",") if x]
             members = {}
             for i, c in enumerate(callers):
                 if i < len(vec) and vec[i] == "1":
@@ -426,7 +427,7 @@ def main():
                     if cands:
                         members[c] = max(cands, key=lambda r: caller_metrics(r)["support_reads"] or 0)
             if not members:  # defensive: derive membership from the record id prefix
-                for x in idlist or [m["id"]]:
+                for x in idlist or [re.sub(r"^\d+_", "", m["id"])]:
                     c = x.split(":")[0]
                     if c in recs_by_caller and x in recs_by_caller[c]:
                         members[c] = recs_by_caller[c][x]

@@ -29,6 +29,9 @@ process ANNOTSV {
         -overwrite 1 \\
         $args
 
+    # AnnotSV writes into a dated subfolder (e.g. 20261213_AnnotSV/); copy the result to the task folder
+    find . -mindepth 2 -name '${meta.id}.annotsv.tsv' -exec cp {} . \\;
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         annotsv: \$(AnnotSV -version 2>&1 | grep -io 'annotsv [0-9.]*' | head -n1 | sed 's/[Aa]nnot[Ss][Vv] //' || echo unknown)
