@@ -577,6 +577,8 @@ def main():
     def sv_class(r):
         return "TRA" if (r["svtype"] in ("BND", "TRA") or r["chrom"] != r["chr2"]) else r["svtype"]
 
+    # columns shown in the interactive HTML table (the Excel sheet keeps all columns)
+    html_cols = [h for h in cols_front + ["gene_fusion_like", "fusion_description"] if h in header]
     eligible = [r for r in rows if r["num_callers"] >= a.min_callers]
     selections = OrderedDict([("ALL", eligible[: a.top_n])])
     for g in [x.strip().upper() for x in a.groups.split(",") if x.strip()]:
@@ -592,7 +594,8 @@ def main():
                 else:
                     fh.write("\t".join(map(str, [c1, max(p1 - fl - 1, 0), p1 + fl, c2, max(p2 - fl - 1, 0), p2 + fl, r["event_id"], r["score"], ".", "."])) + "\n")
         with open("%s.top_events.%s.rows.json" % (a.prefix, g), "w") as fh:
-            json.dump({"headers": header, "rows": [[r.get(h) for h in header] for r in top]}, fh)
+            json.dump({"headers": header, "html_columns": html_cols,
+                       "rows": [[r.get(h) for h in header] for r in top]}, fh)
 
     # variant track for IGV: every event as a coloured feature between the gene track and the reads
     colours = {"DEL": "200,30,30", "INS": "120,40,170", "DUP": "30,140,60", "INV": "230,140,0", "TRA": "20,20,20"}
@@ -600,10 +603,10 @@ def main():
     for r in rows:
         cls = sv_class(r)
         rgb = colours.get(cls, "90,90,90")
-        label = "%s %s%s %d/%d" % (r["event_id"], cls, (" %dbp" % r["svlen"]) if r["svlen"] else "",
-                                   r["num_callers"], len(callers))
+        label = "%s_%s%s_%dof%d" % (r["event_id"], cls, ("_%dbp" % r["svlen"]) if r["svlen"] else "",
+                                    r["num_callers"], len(callers))
         if r["repeat_flag"]:
-            label += " repeat"
+            label += "_repeat"
         if cls == "TRA":
             feats.append((r["chrom"], r["pos"] - 1, r["pos"], label + " ->%s:%d" % (r["chr2"], r["pos2"]), rgb))
             feats.append((r["chr2"], r["pos2"] - 1, r["pos2"], label + " ->%s:%d" % (r["chrom"], r["pos"]), rgb))
@@ -615,7 +618,7 @@ def main():
     with open(a.prefix + ".sv_track.bed", "w") as fh:
         for c, st, en, nm, rgb in feats:
             fh.write("\t".join(map(str, [c, st, en, nm, 0, ".", st, en, rgb])) + "\n")
-    num_cols = [h for h in header if rows and all(isinstance(r.get(h), (int, float)) or r.get(h) in (None, "") for r in rows)
+    num_cols = [h for h in html_cols if rows and all(isinstance(r.get(h), (int, float)) or r.get(h) in (None, "") for r in rows)
                 and any(isinstance(r.get(h), (int, float)) for r in rows)]
     with open(a.prefix + ".igv_filter.yaml", "w") as fh:
         fh.write("columns:\n")

@@ -27,14 +27,16 @@ def main():
     new = json.load(open(a.rows))
     name_i = old["headers"].index("Name")
     id_i = new["headers"].index("event_id")
-    by_id = {r[id_i]: r for r in new["rows"]}
+    cols = new.get("html_columns") or new["headers"]
+    sel = [new["headers"].index(c) for c in cols]
+    by_id = {r[id_i]: [r[i] for i in sel] for r in new["rows"]}
     rows = []
     for r in old["rows"]:
         full = by_id.get(r[name_i])
         if full is None:
             sys.exit("event %s missing in rows json" % r[name_i])
         rows.append([r[0]] + full)
-    table = {"headers": ["unique_id"] + new["headers"], "rows": rows}
+    table = {"headers": ["unique_id"] + cols, "rows": rows}
     # json.dumps escapes nothing dangerous for a <script> block except '</'
     payload = json.dumps(table).replace("</", "<\\/")
     html = html[: m.start(1)] + payload + html[m.end(1):]

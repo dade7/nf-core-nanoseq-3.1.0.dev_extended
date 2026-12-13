@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """UCSC refGene.txt(.gz) (genePred-ext) -> sorted, bgzipped + tabix indexed BED12 for igv.js.
-Feature name = "<gene> <transcript>" so gene names and transcript IDs show in IGV.
+Feature name = "<gene>|<transcript>" (no whitespace: igv.js may split BED lines on whitespace) so gene names and transcript IDs show in IGV.
 Needs pysam only for bgzip/tabix (present in the igv-reports container)."""
 import argparse, gzip
 
@@ -21,7 +21,7 @@ with op(a.refgene, "rt") as fh:
         ends = [int(x) for x in f[10].strip(",").split(",")]
         sizes = ",".join(str(e - s) for s, e in zip(starts, ends))
         rel = ",".join(str(s - int(f[4])) for s in starts)
-        rows.append((f[2], int(f[4]), [f[2], f[4], f[5], "%s %s" % (f[12], f[1]), "0", f[3], f[6], f[7], "0", str(len(starts)), sizes + ",", rel + ","]))
+        rows.append((f[2], int(f[4]), [f[2], f[4], f[5], "%s|%s" % (f[12], f[1]), "0", f[3], f[6], f[7], "0", str(len(starts)), sizes + ",", rel + ","]))
 rows.sort(key=lambda r: (r[0], r[1]))
 with open(a.out + ".bed", "w") as o:
     for _, _, r in rows:

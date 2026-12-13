@@ -14,6 +14,7 @@ process REFGENE_PREP {
 
     script:
     """
+    # bed12 v2: names without whitespace
     refgene_to_bed12.py --refgene $refgene --out refGene
 
     cat <<-END_VERSIONS > versions.yml

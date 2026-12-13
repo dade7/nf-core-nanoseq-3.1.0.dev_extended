@@ -2,7 +2,7 @@
 // (top_DEL, top_INS, top_TRA). Interactive table (same columns as the Excel sheet); a click on a row
 // opens the IGV view of both breakpoints (multi-locus for translocations / distant breakpoints) with, from top to
 // bottom: refGene (gene names, exons, NM_ IDs), the SV calls of the merged table (coloured features), and the
-// supporting reads (BAM slice with coverage).
+// supporting reads only (sv_support_bam.py; coverage shows those reads, not the real depth).
 process IGV_REPORT {
     tag "$meta.id"
     label 'process_single'
@@ -26,12 +26,21 @@ process IGV_REPORT {
     script:
     def args = task.ext.args ?: ''
     """
+    # only reads with breakpoint evidence (downsampled if many) go into the HTML -> small files
+    sv_support_bam.py \\
+        --bam $bam \\
+        --rows *.top_events.*.rows.json \\
+        --out ${meta.id}.sv_support.bam \\
+        --tol ${params.igv_bp_tol ?: 300} \\
+        --max-reads ${params.igv_max_reads ?: 50} \\
+        --background ${params.igv_bg_reads ?: 0}
+
     # track order in the HTML = order below: genes on top, SV calls, then coverage + reads
     cat > tracks.json <<'EOF'
     [
       {"name": "refGene", "url": "$refgene_bed", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 1},
       {"name": "SV calls (merged table)", "url": "$sv_track", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 2},
-      {"name": "${meta.id}", "url": "$bam", "format": "bam", "type": "alignment", "order": 3}
+      {"name": "${meta.id}", "url": "${meta.id}.sv_support.bam", "format": "bam", "type": "alignment", "order": 3}
     ]
     EOF
 
