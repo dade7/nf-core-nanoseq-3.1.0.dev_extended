@@ -2,7 +2,8 @@
 // (top_DEL, top_INS, top_TRA). Interactive table (same columns as the Excel sheet); a click on a row
 // opens the IGV view of both breakpoints (multi-locus for translocations / distant breakpoints) with, from top to
 // bottom: refGene (gene names, exons, NM_ IDs), the SV calls of the merged table (coloured features), and the
-// supporting reads only (sv_support_bam.py; coverage shows those reads, not the real depth).
+// supporting reads only (sv_support_bam.py; coverage shows those reads, not the real depth). Above the IGV view a
+// split-read view (sv_split_read_svg.py) shows each spanning read as one row across both breakpoints.
 process IGV_REPORT {
     tag "$meta.id"
     label 'process_single'
@@ -35,6 +36,14 @@ process IGV_REPORT {
         --max-reads ${params.igv_max_reads ?: 50} \\
         --background ${params.igv_bg_reads ?: 0}
 
+    # split-read view: one row per read, aligned parts coloured per breakpoint, thin line across the gap
+    sv_split_read_svg.py \\
+        --bam ${meta.id}.sv_support.bam \\
+        --rows *.top_events.*.rows.json \\
+        --refgene $refgene_bed \\
+        --flank ${params.igv_flanking} \\
+        --out ${meta.id}.split_svgs.json
+
     # track order in the HTML = order below: genes on top, SV calls, then coverage + reads
     cat > tracks.json <<'EOF'
     [
@@ -58,7 +67,7 @@ process IGV_REPORT {
                 --title "${meta.id} - SV review (\$g)" \\
                 --output raw.\$g.html \\
                 $args
-            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --out \$out
+            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json --out \$out
             rm raw.\$g.html
         else
             echo "<html><body><h3>${meta.id}: no \$g structural variants passed the selection (igv_min_callers=${params.igv_min_callers})</h3></body></html>" > \$out
