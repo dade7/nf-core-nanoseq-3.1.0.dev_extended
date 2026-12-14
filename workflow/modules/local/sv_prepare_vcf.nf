@@ -19,7 +19,7 @@ process SV_PREPARE_VCF {
     script:
     def pass_only = params.sv_pass_only ? '--pass-only' : ''
     """
-    # prepare_vcf v2: drops calls with coordinates outside the contig (changes the task hash -> forces a rerun with -resume)
+    # prepare_vcf v3 (dysgu TRA partner from CHR2_POS): drops calls with coordinates outside the contig (changes the task hash -> forces a rerun with -resume)
     sv_prepare_vcf.py --vcf $vcf --caller $caller --out ${meta.id}.${caller}.prepared.vcf $pass_only
 
     cat <<-END_VERSIONS > versions.yml

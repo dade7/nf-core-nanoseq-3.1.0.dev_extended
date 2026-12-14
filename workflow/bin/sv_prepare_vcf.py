@@ -70,8 +70,13 @@ def main():
             pos = int(f[1])
             # drop calls with coordinates outside the chromosome (e.g. a dysgu artifact with END = 2*POS)
             bad = f[0] in contigs and pos > contigs[f[0]]
+            is_tra = str(info.get("SVTYPE", "")) in ("TRA", "BND")
             try:
-                if "END" in info and f[0] in contigs and int(info["END"]) > contigs[f[0]]:
+                # for translocations END is not a position on this chromosome (dysgu: END = POS + 1)
+                if not is_tra and "END" in info and f[0] in contigs and int(info["END"]) > contigs[f[0]]:
+                    bad = True
+                c2 = str(info.get("CHR2", ""))
+                if "CHR2_POS" in info and c2 in contigs and int(info["CHR2_POS"]) > contigs[c2]:
                     bad = True
             except ValueError:
                 pass
@@ -94,18 +99,24 @@ def main():
                     info["SVTYPE"] = "INS"
                 order.append("SVTYPE")
             svtype = str(info["SVTYPE"])
-            if svtype != "BND" and "SVLEN" not in info:
+            if svtype not in ("BND", "TRA") and "SVLEN" not in info:
                 if "END" in info:
                     info["SVLEN"] = str(int(info["END"]) - pos)
                 else:
                     info["SVLEN"] = str(len(alt) - len(f[3]))
                 order.append("SVLEN")
-            if svtype != "BND" and "END" not in info:
+            if svtype not in ("BND", "TRA") and "END" not in info:
                 try:
                     info["END"] = str(pos + abs(int(str(info["SVLEN"]).split(",")[0])) if svtype != "INS" else pos)
                 except ValueError:
                     info["END"] = str(pos)
                 order.append("END")
+            # dysgu writes the partner position of a translocation to CHR2_POS and POS+1 to END, but Jasmine
+            # reads the partner position from END -> make END the partner position
+            if svtype in ("TRA", "BND") and "CHR2_POS" in info and "CHR2" in info:
+                info["END"] = str(info["CHR2_POS"])
+                if "END" not in order:
+                    order.append("END")
             info["CALLER"] = args.caller
             if "CALLER" not in order:
                 order.append("CALLER")

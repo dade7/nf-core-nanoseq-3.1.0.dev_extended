@@ -84,7 +84,8 @@ def parse_vcf(path):
             if svtype in ("TRA", "BND") or BND_RE.search(alt):
                 m = BND_RE.search(alt)
                 chr2 = m.group(1) if m else str(info.get("CHR2", f[0]))
-                pos2 = int(m.group(2)) if m else to_num(info.get("END", pos)) or pos
+                # dysgu TRA: partner position is in CHR2_POS (END is just POS+1)
+                pos2 = int(m.group(2)) if m else (to_num(info.get("CHR2_POS")) or to_num(info.get("END", pos)) or pos)
                 end = pos2 if chr2 == f[0] else pos
                 svlen = None
             else:
