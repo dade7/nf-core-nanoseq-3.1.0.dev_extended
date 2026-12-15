@@ -16,6 +16,7 @@ include { ANNOTSV          } from '../../modules/local/annotsv'
 include { REFGENE_PREP     } from '../../modules/local/refgene_prep'
 include { SV_TABLE         } from '../../modules/local/sv_table'
 include { IGV_REPORT       } from '../../modules/local/igv_report'
+include { SV_CIRCOS            } from '../../modules/local/sv_circos'
 include { SV_JUNCTION_READS     } from '../../modules/local/sv_junction_reads'
 include { SV_JUNCTION_CONSENSUS } from '../../modules/local/sv_junction_consensus'
 
@@ -123,10 +124,21 @@ workflow SV_ANNOTATE_REPORT {
         ch_consensus = SV_JUNCTION_CONSENSUS.out.fasta
     }
 
+    /*
+     * 7. Circos overview of all events (params.run_sv_circos = false switches it off)
+     */
+    ch_circos = Channel.empty()
+    if (params.run_sv_circos != false) {
+        SV_CIRCOS( SV_TABLE.out.tsv, ch_fai.first() )
+        ch_versions = ch_versions.mix(SV_CIRCOS.out.versions.first())
+        ch_circos   = SV_CIRCOS.out.circos
+    }
+
     emit:
     xlsx        = SV_TABLE.out.xlsx
     tsv         = SV_TABLE.out.tsv
     html        = IGV_REPORT.out.html
     consensus   = ch_consensus
+    circos      = ch_circos
     ch_versions
 }

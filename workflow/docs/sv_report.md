@@ -81,3 +81,10 @@ tumor-only: `severus --target-bam <bam> --out-dir <id>_severus -t <cpus>`; image
 `severus_*` columns. Optional: `params.severus_vntr_bed` (VNTR BED recommended by the Severus authors) is passed as `--vntr-bed`; further options via
 `ext.args` of `SEVERUS`. Support reads are read from FORMAT `DV`. The exact Severus VCF layout (e.g. BND representation) has not been checked on real
 output yet: please look at the first merged table.
+
+## Circos plot
+
+`<id>.sv_circos.svg` / `.html` in `sv_report/`: chromosome ring, a tick for each breakpoint of every event in the merged table (colour = SV class), and links for
+translocations and same-chromosome events >= `circos_min_link_span` (default 1 Mb); link width grows with the number of callers, gene-fusion-like events are
+blue with the gene names. Hover for details. Parameters: `circos_min_callers` (default 1 = all events), `circos_min_link_span`, `run_sv_circos = false` switches it off.
+Pure Python (no Circos/matplotlib needed), run in the igv-reports image.
