@@ -3,8 +3,9 @@
 Split-read view: one SVG per reviewed event that shows, for the two breakpoints side by side,
   * the refGene models (exons/introns, gene|transcript) of both windows,
   * every spanning read as ONE row: its aligned blocks coloured by breakpoint window
-    (blue = breakpoint 1, orange = breakpoint 2) joined by a thin line across the gap between the windows,
-    so the part of the read that belongs to each gene and the "hole" in between are visible.
+    (blue = breakpoint 1, orange = breakpoint 2). A thin line joins the two parts only if the read has bases between
+    them that align to neither window (inserted / unexplained sequence, >= --min-insert bp); if the blue and the orange
+    part follow each other directly on the read, nothing is drawn between them.
 igv.js cannot link the two alignments of a split read across panels, hence this extra view.
 
 Input: the small supporting-read BAM written by sv_support_bam.py (primary and supplementary alignments), the
@@ -97,15 +98,18 @@ def genes_in(tbx, chrom, start, end, limit=4):
     return res
 
 
-def make_svg(ev, bam, tbx, flank, max_reads, cuts=()):
+def make_svg(ev, bam, tbx, flank, max_reads, cuts=(), view=None, min_insert=5):
     c1, p1, c2, p2 = ev["chrom"], int(ev["pos"]), ev["chr2"], int(ev["pos2"])
-    wins = [(c1, p1 - flank, p1 + flank), (c2, p2 - flank, p2 + flank)]
+    if view:
+        wins = [tuple(w) for w in view["windows"]]
+    else:
+        wins = [(c1, p1 - flank, p1 + flank), (c2, p2 - flank, p2 + flank)]
     pw = (W_TOTAL - 2 * PAD - GAP) / 2.0
     px0 = [PAD, PAD + pw + GAP]
-    scale = pw / (2.0 * flank + 1)
+    scales = [pw / float(w[2] - w[1] + 1) for w in wins]
 
     def X(panel, pos):
-        return px0[panel] + (min(max(pos, wins[panel][1]), wins[panel][2]) - wins[panel][1]) * scale
+        return px0[panel] + (min(max(pos, wins[panel][1]), wins[panel][2]) - wins[panel][1]) * scales[panel]
 
     # collect alignments per read from both windows
     reads = defaultdict(dict)
@@ -138,6 +142,11 @@ def make_svg(ev, bam, tbx, flank, max_reads, cuts=()):
     rows.sort(key=lambda r: (-r[0], r[1]))
     n_all = len(rows)
     rows = rows[:max_reads]
+    # left margin wide enough for the full read names (font size 7 ~ 4.2 px per character)
+    pad = max(PAD, int(4.2 * max([len(r[1]) for r in rows] + [0])) + 16)
+    pw = (W_TOTAL - 2 * pad - GAP) / 2.0
+    px0[:] = [pad, pad + pw + GAP]
+    scales[:] = [pw / float(w[2] - w[1] + 1) for w in wins]
 
     # layout
     gene_rows = [genes_in(tbx, c, s, e) for (c, s, e) in wins]
@@ -155,8 +164,11 @@ def make_svg(ev, bam, tbx, flank, max_reads, cuts=()):
     s.append('<text x="8" y="16" font-size="13" font-weight="bold">%s  %s  %s:%s (blue)  →  %s:%s (orange)</text>'
              % (escape(ev["event_id"]), escape(str(ev["svtype"])), escape(c1), fmt(p1), escape(c2), fmt(p2)))
     s.append('<text x="8" y="32" fill="#444">%d spanning reads (aligned in both windows), %d reads in total; showing %d. '
-             'Thin line = part of the read between the aligned blocks (the “hole”). Window = breakpoint ±%s bp.</text>'
-             % (n_span, n_all, len(rows), fmt(flank)))
+             'Thin line = read bases between the blue and orange part that fit neither window (≥ %d bp); no line = the two parts '
+             'follow each other directly. %s</text>'
+             % (n_span, n_all, len(rows), min_insert,
+                ("Windows show the retained side of each breakpoint." if view and any(view.get("sides", [])) else
+                 "Window = breakpoint ±%s bp." % fmt(flank))))
     for pi, (c, st, en) in enumerate(wins):
         col = COL_A if pi == 0 else COL_B
         s.append('<rect x="%.1f" y="%d" width="%.1f" height="3" fill="%s"/>' % (px0[pi], y_head - 4, pw, col))
@@ -191,16 +203,22 @@ def make_svg(ev, bam, tbx, flank, max_reads, cuts=()):
     # reads
     for i, (npan, name, shown) in enumerate(rows):
         y = y_reads + i * row_h
-        # connecting lines between consecutive blocks (in read order)
+        # connecting lines between consecutive blocks (in read order): between the two windows only if the read has
+        # >= min_insert bases there that align to neither window; inside one window (deletion) always
         pts = []
         for (qs, qe, pi, chrom, rs, re_, st) in shown:
             xa, xb = X(pi, rs), X(pi, re_)
             enter, leave = (xa, xb) if st == "+" else (xb, xa)
             pts.append((enter, leave))
         for k in range(len(pts) - 1):
+            same_panel = shown[k][2] == shown[k + 1][2]
+            gap = shown[k + 1][0] - shown[k][1]
+            if not same_panel and gap < min_insert:
+                continue
             x_from, x_to = pts[k][1], pts[k + 1][0]
-            s.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="0.8"/>'
-                     % (x_from, y + 2.5, x_to, y + 2.5, COL_LINE))
+            s.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="0.8"><title>%s</title></line>'
+                     % (x_from, y + 2.5, x_to, y + 2.5, COL_LINE,
+                        ("%d bp of the read fit neither window" % gap) if not same_panel else "deleted in the read"))
         for (qs, qe, pi, chrom, rs, re_, st) in shown:
             xa, xb = X(pi, rs), X(pi, re_)
             col = COL_A if pi == 0 else COL_B
@@ -208,7 +226,7 @@ def make_svg(ev, bam, tbx, flank, max_reads, cuts=()):
                      % (xa, y, max(1.5, xb - xa), col, escape(name), escape(chrom), fmt(rs), fmt(re_), st,
                         fmt(qs), fmt(qe), fmt(qlens.get(name, 0))))
         s.append('<text x="%d" y="%d" text-anchor="end" fill="#333" font-size="7">%s</text>'
-                 % (PAD - 6, y + 6, escape(name[-12:])))
+                 % (pad - 6, y + 6, escape(name)))
     s.append('<text x="8" y="%d" fill="#666" font-size="10">Reads come from the supporting-read BAM (heuristic selection, downsampled) - not the full coverage.</text>'
              % (height - 8))
     s.append("</svg>")
@@ -223,8 +241,12 @@ def main():
     ap.add_argument("--flank", type=int, default=1000)
     ap.add_argument("--max-reads", type=int, default=40)
     ap.add_argument("--cuts", default=None, help="optional BED with the Cas9 cut sites (shown as red triangles)")
+    ap.add_argument("--windows", default=None, help="JSON written by sv_support_bam.py (cropped view windows)")
+    ap.add_argument("--min-insert", type=int, default=5,
+                    help="draw the thin line between the blue and orange part only if at least this many read bases lie between")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    views = json.load(open(a.windows)) if a.windows else {}
 
     events = OrderedDict()
     for path in a.rows:
@@ -245,7 +267,7 @@ def main():
         if ev["svtype"] == "INS" and ev["chrom"] == ev["chr2"] and int(ev["pos"]) == int(ev["pos2"]):
             continue
         try:
-            out[eid] = make_svg(ev, bam, tbx, a.flank, a.max_reads, cuts)
+            out[eid] = make_svg(ev, bam, tbx, a.flank, a.max_reads, cuts, views.get(eid), a.min_insert)
         except Exception as exc:  # never fail the report because of one picture
             sys.stderr.write("split-read view failed for %s: %s\n" % (eid, exc))
     json.dump(out, open(a.out, "w"))

@@ -39,14 +39,21 @@ process IGV_REPORT {
         --out ${meta.id}.sv_support.bam \\
         --tol ${params.igv_bp_tol ?: 300} \\
         --max-reads ${params.igv_max_reads ?: 50} \\
-        --background ${params.igv_bg_reads ?: 0}
+        --background ${params.igv_bg_reads ?: 0} \\
+        --flank ${params.igv_flanking} \\
+        --windows-out ${meta.id}.view_windows.json \\
+        --bedpes *.top_events.*.bedpe \\
+        --bedpe-dir view \\
+        ${params.igv_no_crop ? '--no-crop' : ''}
 
-    # split-read view: one row per read, aligned parts coloured per breakpoint, thin line across the gap
+    # split-read view: one row per read, aligned parts coloured per breakpoint, thin line only for read bases that fit neither window
     sv_split_read_svg.py \\
         --bam ${meta.id}.sv_support.bam \\
         --rows *.top_events.*.rows.json \\
         --refgene $refgene_bed \\
         --flank ${params.igv_flanking} \\
+        --windows ${meta.id}.view_windows.json \\
+        --min-insert ${params.igv_min_insert ?: 5} \\
         $cut_arg \\
         --out ${meta.id}.split_svgs.json
 
@@ -60,7 +67,7 @@ process IGV_REPORT {
     ]
     EOF
 
-    for bp in *.top_events.*.bedpe; do
+    for bp in view/*.top_events.*.bedpe; do
         g=\${bp##*.top_events.}; g=\${g%.bedpe}
         rows=${meta.id}.top_events.\$g.rows.json
         if [ "\$g" = "ALL" ]; then out=${meta.id}.sv_review.html; else out=${meta.id}.sv_review.top_\$g.html; fi

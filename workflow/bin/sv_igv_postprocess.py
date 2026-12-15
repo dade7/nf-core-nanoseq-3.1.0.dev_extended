@@ -13,7 +13,7 @@ import sys
 
 
 SPLIT_BLOCK = '''<div id="splitReadView" style="margin:8px 4px;border:1px solid #ccc;padding:6px;overflow-x:auto">
-<b>Split-read view</b> (click a row of the table; reads that span both breakpoints are drawn as one row, aligned parts coloured, thin line = the part in between)
+<b>Split-read view</b> (click a row of the table; reads that span both breakpoints are drawn as one row, aligned parts coloured, thin line = read bases that fit neither gene)
 <div id="splitReadSvg" style="margin-top:4px">no data for this event</div></div>
 <script type="text/javascript">
 (function () {

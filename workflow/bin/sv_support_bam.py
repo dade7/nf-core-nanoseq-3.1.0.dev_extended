@@ -10,16 +10,24 @@ the event, alignments overlapping the breakpoint (+- tol) are kept when they sho
   * soft/hard clip >= --min-clip within tol of the breakpoint.
 If more than --max-reads reads qualify at one breakpoint, a reproducible random subset is kept (downsampling).
 Optionally --background N unrelated reads per breakpoint are added for context.
+For events shown in two panels (translocations, distant breakpoints) the script also
+  * infers on which side of each breakpoint the aligned read part lies (L = read part left of the breakpoint,
+    R = right of it, from the supporting reads) and writes cropped view windows, so that the two panels show
+    only the retained halves of the fusion next to each other (--windows-out, rewritten bedpe files in --bedpe-dir).
 Base qualities and all tags except SA/HP/MD/NM are removed (nanopore MM/ML/mv tags are large).
 NOTE: coverage in the report therefore shows the displayed reads only, not the real depth.
 Heuristic: reads that support a call by other evidence may be missed; the full BAM remains the reference.
 """
 import argparse
 import json
+import os
 import random
 import sys
+from collections import Counter
 
 import pysam
+
+from sv_split_read_svg import blocks_of
 
 KEEP_TAGS = {"SA", "HP", "MD", "NM"}
 
@@ -75,6 +83,35 @@ def supports(a, bp_chrom, bp_pos, partner, svtype, svlen, tol, min_clip):
     return False
 
 
+def side_of(alignments, chrom, pos, tol):
+    """Which side of the breakpoint the aligned read parts lie: 'L', 'R' or '' (unclear)."""
+    votes = Counter()
+    for al in alignments:
+        for (c, rs, re_, qs, qe, st) in blocks_of(al)[0]:
+            if c != chrom:
+                continue
+            left = abs(re_ - pos) <= tol and re_ - rs >= 100 and rs < pos - 50
+            right = abs(rs - pos) <= tol and re_ - rs >= 100 and re_ > pos + 50
+            if left and not right:
+                votes["L"] += 1
+            elif right and not left:
+                votes["R"] += 1
+    n = sum(votes.values())
+    if n >= 2:
+        side, k = votes.most_common(1)[0]
+        if k / n >= 0.6:
+            return side
+    return ""
+
+
+def window(pos, side, flank, margin):
+    if side == "L":
+        return (max(1, pos - flank), pos + margin)
+    if side == "R":
+        return (max(1, pos - margin), pos + flank)
+    return (max(1, pos - flank), pos + flank)
+
+
 def key(a):
     return (a.query_name, a.flag & 2048, a.reference_id, a.reference_start)
 
@@ -89,6 +126,14 @@ def main():
     ap.add_argument("--max-reads", type=int, default=50, help="max supporting reads kept per breakpoint")
     ap.add_argument("--background", type=int, default=0, help="unrelated reads per breakpoint added for context")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--flank", type=int, default=1000, help="bp shown at the retained side of each breakpoint")
+    ap.add_argument("--margin", type=int, default=25, help="bp shown beyond the breakpoint on the other side")
+    ap.add_argument("--max-single-view", type=int, default=10000,
+                    help="same-chromosome events closer than this are shown in one panel (as in sv_merge_table.py)")
+    ap.add_argument("--no-crop", action="store_true", help="show +-flank around both breakpoints (no cropped windows)")
+    ap.add_argument("--windows-out", default=None, help="JSON with the view windows per event")
+    ap.add_argument("--bedpes", nargs="*", default=[], help="bedpe files to rewrite with the cropped windows")
+    ap.add_argument("--bedpe-dir", default="view")
     a = ap.parse_args()
     rnd = random.Random(a.seed)
 
@@ -104,24 +149,34 @@ def main():
     contigs = set(bam.references)
     keep = {}
     stats = []
+    views = {}
     for eid, e in sorted(events.items()):
         c1, p1, c2, p2 = e["chrom"], int(e["pos"]), e["chr2"], int(e["pos2"])
         svtype, svlen = e["svtype"], int(e["svlen"] or 0)
         bps = [(c1, p1)]
         if (c2, p2) != (c1, p1) and svtype != "INS":
             bps.append((c2, p2))
+        found = []                      # per breakpoint: (all supporting alignments, other alignments)
         for i, (c, p) in enumerate(bps):
-            if c not in contigs:
-                continue
-            partner = [b for j, b in enumerate(bps) if j != i]
             hits, others = [], []
-            for al in bam.fetch(c, max(0, p - a.tol - 1), p + a.tol):
-                if al.is_unmapped or al.is_secondary:
-                    continue
-                if supports(al, c, p, partner, svtype, svlen, a.tol, a.min_clip):
-                    hits.append(al)
-                else:
-                    others.append(al)
+            if c in contigs:
+                partner = [b for j, b in enumerate(bps) if j != i]
+                for al in bam.fetch(c, max(0, p - a.tol - 1), p + a.tol):
+                    if al.is_unmapped or al.is_secondary:
+                        continue
+                    if supports(al, c, p, partner, svtype, svlen, a.tol, a.min_clip):
+                        hits.append(al)
+                    else:
+                        others.append(al)
+            found.append((hits, others))
+
+        two_panels = len(bps) == 2 and (c1 != c2 or abs(p2 - p1) > a.max_single_view)
+        if two_panels:
+            sides = ["", ""] if a.no_crop else [side_of(found[i][0], bps[i][0], bps[i][1], a.tol) for i in range(2)]
+            wins = [window(bps[i][1], sides[i], a.flank, a.margin) for i in range(2)]
+            views[eid] = {"windows": [[bps[i][0], wins[i][0], wins[i][1]] for i in range(2)], "sides": sides}
+        for i, (c, p) in enumerate(bps):
+            hits, others = found[i]
             n_all = len(hits)
             if len(hits) > a.max_reads:
                 hits = rnd.sample(hits, a.max_reads)
@@ -138,8 +193,20 @@ def main():
             out.write(al)
     pysam.sort("-o", a.out, tmp)
     pysam.index(a.out)
-    import os
     os.remove(tmp)
+    if a.windows_out:
+        json.dump(views, open(a.windows_out, "w"))
+    if a.bedpes:
+        os.makedirs(a.bedpe_dir, exist_ok=True)
+        for path in a.bedpes:
+            with open(path) as fi, open(os.path.join(a.bedpe_dir, os.path.basename(path)), "w") as fo:
+                for line in fi:
+                    f = line.rstrip("\n").split("\t")
+                    v = views.get(f[6]) if len(f) > 6 else None
+                    if v:
+                        (ca, sa, ea), (cb, sb, eb) = v["windows"]
+                        f[0:6] = [ca, str(max(0, sa - 1)), str(ea), cb, str(max(0, sb - 1)), str(eb)]
+                    fo.write("\t".join(f) + "\n")
     sys.stderr.write("\n".join(stats) + "\n%d reads written to %s\n" % (len(keep), a.out))
 
 
