@@ -81,7 +81,7 @@ process IGV_REPORT {
                 --title "${meta.id} - SV review (\$g)" \\
                 --output raw.\$g.html \\
                 $args
-            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json --out \$out
+            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json $cut_arg --out \$out
             rm raw.\$g.html
         else
             echo "<html><body><h3>${meta.id}: no \$g structural variants passed the selection (igv_min_callers=${params.igv_min_callers})</h3></body></html>" > \$out

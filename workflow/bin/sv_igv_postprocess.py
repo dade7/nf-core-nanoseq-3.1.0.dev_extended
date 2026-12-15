@@ -7,6 +7,8 @@ Clicking a row still loads the embedded IGV view, because only the cell
 contents are exchanged, the unique_id column (link to the IGV session) is kept.
 """
 import argparse
+import base64
+import gzip
 import json
 import re
 import sys
@@ -40,6 +42,9 @@ def main():
     ap.add_argument("--html", required=True)
     ap.add_argument("--rows", required=True, help="*.top_events.rows.json from sv_merge_table.py")
     ap.add_argument("--svgs", default=None, help="JSON {event_id: svg} from sv_split_read_svg.py")
+    ap.add_argument("--cuts", default=None,
+                    help="Cas9 cut-site BED: embedded completely in every IGV session (igv-reports would only keep "
+                         "the features inside the ~1 kb event windows)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -64,6 +69,27 @@ def main():
     # json.dumps escapes nothing dangerous for a <script> block except '</'
     payload = json.dumps(table).replace("</", "<\\/")
     html = html[: m.start(1)] + payload + html[m.end(1):]
+    if a.cuts:
+        lines = [l for l in open(a.cuts) if l.strip() and not l.startswith(("#", "track", "browser"))]
+        uri = "data:application/gzip;base64," + base64.b64encode(gzip.compress("".join(lines).encode())).decode()
+        ms = re.search(r"const sessionDictionary = (\{.*?\})\s*\n", html)
+        if ms:
+            sessions = json.loads(ms.group(1))
+            n = 0
+            for k, v in sessions.items():
+                if not v.startswith("data:application/gzip;base64,"):
+                    continue
+                sess = json.loads(gzip.decompress(base64.b64decode(v.split(",", 1)[1])))
+                for t in sess.get("tracks", []):
+                    if t.get("name") == "Cas9 cuts":
+                        t["url"] = uri
+                        n += 1
+                sessions[k] = "data:application/gzip;base64," + base64.b64encode(
+                    gzip.compress(json.dumps(sess).encode())).decode()
+            html = html[: ms.start(1)] + json.dumps(sessions) + html[ms.end(1):]
+            sys.stderr.write("Cas9 cut track: %d session(s) now carry all %d cut sites\n" % (n, len(lines)))
+        else:
+            sys.stderr.write("sessionDictionary not found - cut track limited to the event windows\n")
     if a.svgs:
         svgs = json.load(open(a.svgs))
         block = SPLIT_BLOCK % json.dumps(svgs).replace("</", "<\\/")
