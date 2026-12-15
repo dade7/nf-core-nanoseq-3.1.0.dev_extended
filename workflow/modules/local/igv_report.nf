@@ -16,9 +16,11 @@ process IGV_REPORT {
     path refgene_tbi
     path fasta
     path fai
+    path cut_bed
 
     output:
     tuple val(meta), path("*.sv_review*.html"), emit: html
+    tuple val(meta), path("*.sv_support.bam"), path("*.sv_support.bam.bai"), emit: support_bam
     path "versions.yml"                       , emit: versions
 
     when:
@@ -26,6 +28,9 @@ process IGV_REPORT {
 
     script:
     def args = task.ext.args ?: ''
+    def has_cuts  = cut_bed.name != 'NO_CUTS'
+    def cut_track = has_cuts ? """{"name": "Cas9 cuts", "url": "$cut_bed", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 2},""" : ''
+    def cut_arg   = has_cuts ? "--cuts $cut_bed" : ''
     """
     # only reads with breakpoint evidence (downsampled if many) go into the HTML -> small files
     sv_support_bam.py \\
@@ -42,14 +47,16 @@ process IGV_REPORT {
         --rows *.top_events.*.rows.json \\
         --refgene $refgene_bed \\
         --flank ${params.igv_flanking} \\
+        $cut_arg \\
         --out ${meta.id}.split_svgs.json
 
     # track order in the HTML = order below: genes on top, SV calls, then coverage + reads
     cat > tracks.json <<'EOF'
     [
       {"name": "refGene", "url": "$refgene_bed", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 1},
-      {"name": "SV calls (merged table)", "url": "$sv_track", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 2},
-      {"name": "${meta.id}", "url": "${meta.id}.sv_support.bam", "format": "bam", "type": "alignment", "order": 3}
+      $cut_track
+      {"name": "SV calls (merged table)", "url": "$sv_track", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 3},
+      {"name": "${meta.id}", "url": "${meta.id}.sv_support.bam", "format": "bam", "type": "alignment", "order": 4}
     ]
     EOF
 

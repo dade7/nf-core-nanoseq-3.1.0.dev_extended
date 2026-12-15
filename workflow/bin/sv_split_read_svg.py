@@ -97,7 +97,7 @@ def genes_in(tbx, chrom, start, end, limit=4):
     return res
 
 
-def make_svg(ev, bam, tbx, flank, max_reads):
+def make_svg(ev, bam, tbx, flank, max_reads, cuts=()):
     c1, p1, c2, p2 = ev["chrom"], int(ev["pos"]), ev["chr2"], int(ev["pos2"])
     wins = [(c1, p1 - flank, p1 + flank), (c2, p2 - flank, p2 + flank)]
     pw = (W_TOTAL - 2 * PAD - GAP) / 2.0
@@ -145,8 +145,8 @@ def make_svg(ev, bam, tbx, flank, max_reads):
     y_head = 44
     y_genes = y_head + 22
     gene_h = 16
-    y_reads = y_genes + n_g * gene_h + 14
-    row_h = 13
+    y_reads = y_genes + n_g * gene_h + 20
+    row_h = 8
     height = y_reads + len(rows) * row_h + 40
     s = []
     s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="100%%" font-family="Helvetica,Arial,sans-serif" font-size="11">'
@@ -174,6 +174,12 @@ def make_svg(ev, bam, tbx, flank, max_reads):
                 s.append('<rect x="%.1f" y="%d" width="%.1f" height="10" fill="#08306b"/>' % (xe1, y + 1, max(1.0, xe2 - xe1)))
             lx = min(max(xa, px0[pi]), px0[pi] + pw - 120)
             s.append('<text x="%.1f" y="%d" fill="#08306b">%s</text>' % (lx, y - 1, escape(g["name"])))
+        # Cas9 cut sites (optional BED): red triangles above the reads
+        for (cc, cs, ce, cn) in cuts:
+            if cc == c and ce >= st and cs <= en:
+                cx = X(pi, (cs + ce) // 2)
+                s.append('<polygon points="%.1f,%d %.1f,%d %.1f,%d" fill="#d62728"><title>%s</title></polygon>'
+                         % (cx - 4, y_reads - 10, cx + 4, y_reads - 10, cx, y_reads - 3, escape(cn or "Cas9 cut")))
         # breakpoint line
         bp = (p1, p2)[pi]
         xb = X(pi, bp)
@@ -193,16 +199,16 @@ def make_svg(ev, bam, tbx, flank, max_reads):
             pts.append((enter, leave))
         for k in range(len(pts) - 1):
             x_from, x_to = pts[k][1], pts[k + 1][0]
-            s.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1"/>'
-                     % (x_from, y + 5, x_to, y + 5, COL_LINE))
+            s.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="0.8"/>'
+                     % (x_from, y + 2.5, x_to, y + 2.5, COL_LINE))
         for (qs, qe, pi, chrom, rs, re_, st) in shown:
             xa, xb = X(pi, rs), X(pi, re_)
             col = COL_A if pi == 0 else COL_B
-            s.append('<rect x="%.1f" y="%d" width="%.1f" height="9" fill="%s"><title>%s %s:%s-%s (%s) read %s-%s of %s</title></rect>'
+            s.append('<rect x="%.1f" y="%d" width="%.1f" height="5" fill="%s"><title>%s %s:%s-%s (%s) read %s-%s of %s</title></rect>'
                      % (xa, y, max(1.5, xb - xa), col, escape(name), escape(chrom), fmt(rs), fmt(re_), st,
                         fmt(qs), fmt(qe), fmt(qlens.get(name, 0))))
-        s.append('<text x="%d" y="%d" text-anchor="end" fill="#333" font-size="9">%s</text>'
-                 % (PAD - 6, y + 8, escape(name[-12:])))
+        s.append('<text x="%d" y="%d" text-anchor="end" fill="#333" font-size="7">%s</text>'
+                 % (PAD - 6, y + 6, escape(name[-12:])))
     s.append('<text x="8" y="%d" fill="#666" font-size="10">Reads come from the supporting-read BAM (heuristic selection, downsampled) - not the full coverage.</text>'
              % (height - 8))
     s.append("</svg>")
@@ -216,6 +222,7 @@ def main():
     ap.add_argument("--refgene", default=None, help="refGene BED12, bgzip + tabix")
     ap.add_argument("--flank", type=int, default=1000)
     ap.add_argument("--max-reads", type=int, default=40)
+    ap.add_argument("--cuts", default=None, help="optional BED with the Cas9 cut sites (shown as red triangles)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -227,12 +234,18 @@ def main():
             events.setdefault(e["event_id"], e)
     bam = pysam.AlignmentFile(a.bam, "rb")
     tbx = pysam.TabixFile(a.refgene) if a.refgene else None
+    cuts = []
+    if a.cuts:
+        for line in open(a.cuts):
+            f = line.rstrip("\n").split("\t")
+            if len(f) >= 3 and not line.startswith(("#", "track", "browser")):
+                cuts.append((f[0], int(f[1]), int(f[2]), f[3] if len(f) > 3 else "Cas9 cut"))
     out = OrderedDict()
     for eid, ev in events.items():
         if ev["svtype"] == "INS" and ev["chrom"] == ev["chr2"] and int(ev["pos"]) == int(ev["pos2"]):
             continue
         try:
-            out[eid] = make_svg(ev, bam, tbx, a.flank, a.max_reads)
+            out[eid] = make_svg(ev, bam, tbx, a.flank, a.max_reads, cuts)
         except Exception as exc:  # never fail the report because of one picture
             sys.stderr.write("split-read view failed for %s: %s\n" % (eid, exc))
     json.dump(out, open(a.out, "w"))

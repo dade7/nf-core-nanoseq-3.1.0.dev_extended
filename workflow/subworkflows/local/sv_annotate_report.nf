@@ -6,6 +6,7 @@
  *   4. build the Excel-filterable table (num_callers, callers, per-caller metrics, refGene breakpoint genes,
  *      target overlap, AnnotSV columns, score)
  *   5. build the igv-reports HTML for the top events
+ *   6. junction consensus (spoa) of the breakpoint reads for primer design (optional)
  */
 
 include { SV_PREPARE_VCF   } from '../../modules/local/sv_prepare_vcf'
@@ -15,6 +16,8 @@ include { ANNOTSV          } from '../../modules/local/annotsv'
 include { REFGENE_PREP     } from '../../modules/local/refgene_prep'
 include { SV_TABLE         } from '../../modules/local/sv_table'
 include { IGV_REPORT       } from '../../modules/local/igv_report'
+include { SV_JUNCTION_READS     } from '../../modules/local/sv_junction_reads'
+include { SV_JUNCTION_CONSENSUS } from '../../modules/local/sv_junction_consensus'
 
 workflow SV_ANNOTATE_REPORT {
 
@@ -101,12 +104,31 @@ workflow SV_ANNOTATE_REPORT {
      */
     ch_igv_in = SV_TABLE.out.top
         .join( ch_bam.map { meta, sizes, is_tx, bam, bai -> [ meta, bam, bai ] } )
-    IGV_REPORT( ch_igv_in, REFGENE_PREP.out.bed, REFGENE_PREP.out.tbi, ch_fasta, ch_fai )
+    // optional BED with the Cas9 cut sites (track in the IGV view, red triangles in the split-read view)
+    ch_cuts = Channel.value(params.igv_cut_bed ? file(params.igv_cut_bed, checkIfExists: true) : file("${projectDir}/assets/NO_CUTS", checkIfExists: true))
+    IGV_REPORT( ch_igv_in, REFGENE_PREP.out.bed, REFGENE_PREP.out.tbi, ch_fasta, ch_fai, ch_cuts )
     ch_versions = ch_versions.mix(IGV_REPORT.out.versions.first())
+
+    /*
+     * 6. junction consensus (spoa) for primer design - runs only if a spoa image is configured (params.container_spoa)
+     */
+    ch_consensus = Channel.empty()
+    if (params.container_spoa && params.run_sv_consensus != false) {
+        ch_junc_in = SV_TABLE.out.top
+            .map { meta, bedpe, rows, yaml, track -> [ meta, rows ] }
+            .join( IGV_REPORT.out.support_bam )
+        SV_JUNCTION_READS( ch_junc_in )
+        SV_JUNCTION_CONSENSUS( SV_JUNCTION_READS.out.dir )
+        ch_versions  = ch_versions.mix(SV_JUNCTION_CONSENSUS.out.versions.first())
+        ch_consensus = SV_JUNCTION_CONSENSUS.out.fasta
+    } else {
+        log.info "SV junction consensus skipped: set params.container_spoa (spoa image) to enable it"
+    }
 
     emit:
     xlsx        = SV_TABLE.out.xlsx
     tsv         = SV_TABLE.out.tsv
     html        = IGV_REPORT.out.html
+    consensus   = ch_consensus
     ch_versions
 }
