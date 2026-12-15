@@ -91,6 +91,14 @@ def feature_at(t, p):
     return "outside transcript"
 
 
+def snap(t, p):
+    """Breakpoint used for the protein figure. Inside an exon it is kept exactly (the exon is cut, as in the real
+    fusion). In an intron the spliced fusion keeps the last exon before it (5' partner) / the first exon after it
+    (3' partner), i.e. the closest exon on the retained side, which is what the coding-base count does.
+    Returns (genomic boundary used for counting, label)."""
+    return p, feature_at(t, p)
+
+
 def domains_for(t, dom_by_chrom):
     """UniProt domains mapped to the amino-acid axis of transcript t -> list of (name, aa_start, aa_end)"""
     cds = cds_exons(t)
@@ -165,11 +173,12 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
         notes.append("retained parts are both 5' or both 3' ends: no productive sense fusion in this orientation")
     (t5, p5, sd5, d5), (t3, p3, sd3, d3) = five, three
     tot5, tot3 = cds_total(t5), cds_total(t3)
-    l5, l3 = cds_left(t5, p5), cds_left(t3, p3)
+    b5, f5 = snap(t5, p5)
+    b3, f3 = snap(t3, p3)
+    l5, l3 = cds_left(t5, b5), cds_left(t3, b3)
     n5 = l5 if sd5 == "L" else tot5 - l5                  # coding bases of the 5' partner that are kept
     n3 = (tot3 - l3) if sd3 == "L" else l3                # coding bases of the 3' partner lying before the junction
     aa5, aa3 = n5 // 3, n3 // 3
-    f5, f3 = feature_at(t5, p5), feature_at(t3, p3)
     if notes:
         frame = "orientation not productive"
     elif n5 == 0:

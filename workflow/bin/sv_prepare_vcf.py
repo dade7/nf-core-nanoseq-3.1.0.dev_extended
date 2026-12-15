@@ -35,7 +35,8 @@ def main():
     ap.add_argument("--pass-only", action="store_true", help="keep FILTER == PASS or '.' only")
     args = ap.parse_args()
 
-    n_in = n_out = n_invalid = 0
+    n_in = n_out = n_invalid = n_mates = 0
+    kept_ids = set()          # original IDs of kept records (to drop the second mate of a BND pair)
     contigs = {}
     with open_text(args.vcf) as fin, open(args.out, "w") as fout:
         for line in fin:
@@ -68,6 +69,13 @@ def main():
                 order.append(k)
             alt = f[4]
             pos = int(f[1])
+            # callers such as Severus write both mates of a breakend pair (MATE_ID): keep one record per pair
+            mate = info.get("MATE_ID")
+            if isinstance(mate, str) and mate in kept_ids:
+                n_mates += 1
+                n_out -= 1
+                continue
+            kept_ids.add(f[2])
             # drop calls with coordinates outside the chromosome (e.g. a dysgu artifact with END = 2*POS)
             bad = f[0] in contigs and pos > contigs[f[0]]
             is_tra = str(info.get("SVTYPE", "")) in ("TRA", "BND")
@@ -99,6 +107,16 @@ def main():
                     info["SVTYPE"] = "INS"
                 order.append("SVTYPE")
             svtype = str(info["SVTYPE"])
+            # Severus writes END = POS for DUP/DEL/INV: take the end from SVLEN
+            if svtype in ("DEL", "DUP", "INV") and "SVLEN" in info:
+                try:
+                    ln = abs(int(str(info["SVLEN"]).split(",")[0]))
+                    if "END" not in info or int(info["END"]) <= pos < pos + ln:
+                        info["END"] = str(pos + ln)
+                        if "END" not in order:
+                            order.append("END")
+                except ValueError:
+                    pass
             if svtype not in ("BND", "TRA") and "SVLEN" not in info:
                 if "END" in info:
                     info["SVLEN"] = str(int(info["END"]) - pos)
@@ -123,7 +141,7 @@ def main():
             f[2] = "%s:%d" % (args.caller, n_out)
             f[7] = ";".join(k if info[k] is True else "%s=%s" % (k, info[k]) for k in order)
             fout.write("\t".join(f) + "\n")
-    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig)\n" % (args.caller, n_in, n_out, n_invalid))
+    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig), %d second mates of breakend pairs dropped\n" % (args.caller, n_in, n_out, n_invalid, n_mates))
 
 
 if __name__ == "__main__":

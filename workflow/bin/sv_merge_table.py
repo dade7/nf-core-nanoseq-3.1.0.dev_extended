@@ -404,6 +404,9 @@ def repeat_call(ev, members, min_len=30, min_sim=0.70, min_rpoly=0.6):
     if ev["svtype"] not in ("INS", "DEL"):
         return "", None
     recs = [ev] + list(members.values())
+    for r in recs:      # Severus marks calls inside the VNTR/tandem-repeat BED
+        if str(r["info"].get("INSIDE_VNTR", "")).upper() in ("TRUE", "1"):
+            return "inside VNTR/tandem repeat (Severus)", None
     seqs = []
     for r in recs:
         cand = r["alt"] if r["svtype"] == "INS" else r["ref"]

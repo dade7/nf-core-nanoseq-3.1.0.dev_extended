@@ -101,3 +101,18 @@ used, else head-to-tail is assumed and the figure says so. Frame and amino-acid 
 Domains: set `params.protein_domains_bed` to the UCSC UniProt domain track converted once to BED, e.g.
 `bigBedToBed https://hgdownload.soe.ucsc.edu/gbdb/hg38/uniprot/unipDomain.bb unipDomain.hg38.bed` (check the path/version on the UCSC download server; the file is bigBed 12+).
 Without it the figure shows the protein bars, breakpoints and frame only.
+
+### Notes on the first real Severus VCF (Severus 1.2 output) and the VNTR BED
+
+* Severus writes both mates of every breakend pair (`MATE_ID`): `sv_prepare_vcf.py` now keeps one record per pair, otherwise every translocation would appear twice.
+* Severus writes `END = POS` for DUP (and possibly DEL/INV): `END` is now recomputed as `POS + |SVLEN|`.
+* INFO `INSIDE_VNTR=TRUE` (set when the call lies in the `--vntr-bed` regions) fills `repeat_flag` for INS/DEL, so the repeat penalty applies.
+* `severus_vntr_bed`: use `vntrs/human_GRCh38_no_alt_analysis_set.trf.bed` from the Severus repository (the grcm* files are mouse, chm13 is T2T, hs37d5 is hg19).
+  Its chromosome names must match the reference (UCSC style `chr1`): check with `cut -f1 file.bed | sort -u | head`; if they lack `chr`, add it (`sed 's/^/chr/'`, MT -> chrM).
+
+### Fusion figure: exon and intron breakpoints
+
+A breakpoint inside an exon is kept exactly (the exon is cut; amino-acid count and frame follow the real position).
+A breakpoint in an intron is placed at the closest exon on the retained side: the last exon before it for the 5' partner,
+the first exon after it for the 3' partner (label `intron k`).
+UCSC (hg38) uses `chr1`-style names like our reference, so the UniProt domain BED needs no renaming (Ensembl/NCBI would use `1`).
