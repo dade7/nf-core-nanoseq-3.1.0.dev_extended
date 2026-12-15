@@ -5,7 +5,7 @@ process SV_JUNCTION_CONSENSUS {
     tag "$meta.id"
     label 'process_low'
 
-    container "${ params.container_spoa ?: 'https://depot.galaxyproject.org/singularity/spoa%3A4.1.6--h3be2455_0' }"
+    container "${ params.container_spoa ?: 'https://depot.galaxyproject.org/singularity/spoa:4.1.6--h3be2455_0' }"
 
     input:
     tuple val(meta), path(junction)
