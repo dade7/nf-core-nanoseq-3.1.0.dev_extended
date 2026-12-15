@@ -110,10 +110,10 @@ workflow SV_ANNOTATE_REPORT {
     ch_versions = ch_versions.mix(IGV_REPORT.out.versions.first())
 
     /*
-     * 6. junction consensus (spoa) for primer design - runs only if a spoa image is configured (params.container_spoa)
+     * 6. junction consensus (spoa) for primer design - on by default (params.run_sv_consensus = false switches it off; image: params.container_spoa)
      */
     ch_consensus = Channel.empty()
-    if (params.container_spoa && params.run_sv_consensus != false) {
+    if (params.run_sv_consensus != false) {
         ch_junc_in = SV_TABLE.out.top
             .map { meta, bedpe, rows, yaml, track -> [ meta, rows ] }
             .join( IGV_REPORT.out.support_bam )
@@ -121,8 +121,6 @@ workflow SV_ANNOTATE_REPORT {
         SV_JUNCTION_CONSENSUS( SV_JUNCTION_READS.out.dir )
         ch_versions  = ch_versions.mix(SV_JUNCTION_CONSENSUS.out.versions.first())
         ch_consensus = SV_JUNCTION_CONSENSUS.out.fasta
-    } else {
-        log.info "SV junction consensus skipped: set params.container_spoa (spoa image) to enable it"
     }
 
     emit:
