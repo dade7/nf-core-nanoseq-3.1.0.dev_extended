@@ -17,10 +17,12 @@ process IGV_REPORT {
     path fasta
     path fai
     path cut_bed
+    path domains_bed
 
     output:
     tuple val(meta), path("*.sv_review*.html"), emit: html
     tuple val(meta), path("*.sv_support.bam"), path("*.sv_support.bam.bai"), emit: support_bam
+    tuple val(meta), path("fusion_figures/*.svg"), path("*.fusion_summary.tsv"), optional: true, emit: fusion_figures
     path "versions.yml"                       , emit: versions
 
     when:
@@ -31,6 +33,7 @@ process IGV_REPORT {
     def has_cuts  = cut_bed.name != 'NO_CUTS'
     def cut_track = has_cuts ? """{"name": "Cas9 cuts", "url": "$cut_bed", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 2},""" : ''
     def cut_arg   = has_cuts ? "--cuts $cut_bed" : ''
+    def dom_arg   = domains_bed.name != 'NO_DOMAINS' ? "--domains $domains_bed" : ''
     """
     # only reads with breakpoint evidence (downsampled if many) go into the HTML -> small files
     sv_support_bam.py \\
@@ -57,6 +60,16 @@ process IGV_REPORT {
         $cut_arg \\
         --out ${meta.id}.split_svgs.json
 
+    # ProteinPaint-style fusion protein figures (gene-fusion-like events): shown in the HTML and written as SVG files
+    sv_fusion_figure.py \\
+        --rows *.top_events.*.rows.json \\
+        --refgene $refgene_bed \\
+        --windows ${meta.id}.view_windows.json \\
+        $dom_arg \\
+        --out-json ${meta.id}.fusion_svgs.json \\
+        --outdir fusion_figures \\
+        --summary ${meta.id}.fusion_summary.tsv
+
     # track order in the HTML = order below: genes on top, SV calls, then coverage + reads
     cat > tracks.json <<'EOF'
     [
@@ -81,7 +94,7 @@ process IGV_REPORT {
                 --title "${meta.id} - SV review (\$g)" \\
                 --output raw.\$g.html \\
                 $args
-            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json $cut_arg --out \$out
+            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json --fusions ${meta.id}.fusion_svgs.json $cut_arg --out \$out
             rm raw.\$g.html
         else
             echo "<html><body><h3>${meta.id}: no \$g structural variants passed the selection (igv_min_callers=${params.igv_min_callers})</h3></body></html>" > \$out

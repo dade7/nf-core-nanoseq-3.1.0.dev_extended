@@ -107,7 +107,9 @@ workflow SV_ANNOTATE_REPORT {
         .join( ch_bam.map { meta, sizes, is_tx, bam, bai -> [ meta, bam, bai ] } )
     // optional BED with the Cas9 cut sites (track in the IGV view, red triangles in the split-read view)
     ch_cuts = Channel.value(params.igv_cut_bed ? file(params.igv_cut_bed, checkIfExists: true) : file("${projectDir}/assets/NO_CUTS", checkIfExists: true))
-    IGV_REPORT( ch_igv_in, REFGENE_PREP.out.bed, REFGENE_PREP.out.tbi, ch_fasta, ch_fai, ch_cuts )
+    // optional protein-domain BED (UCSC unipDomain.bb converted with bigBedToBed) for the fusion protein figure
+    ch_domains = Channel.value(params.protein_domains_bed ? file(params.protein_domains_bed, checkIfExists: true) : file("${projectDir}/assets/NO_DOMAINS", checkIfExists: true))
+    IGV_REPORT( ch_igv_in, REFGENE_PREP.out.bed, REFGENE_PREP.out.tbi, ch_fasta, ch_fai, ch_cuts, ch_domains )
     ch_versions = ch_versions.mix(IGV_REPORT.out.versions.first())
 
     /*

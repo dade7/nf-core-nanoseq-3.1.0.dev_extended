@@ -88,3 +88,16 @@ output yet: please look at the first merged table.
 translocations and same-chromosome events >= `circos_min_link_span` (default 1 Mb); link width grows with the number of callers, gene-fusion-like events are
 blue with the gene names. Hover for details. Parameters: `circos_min_callers` (default 1 = all events), `circos_min_link_span`, `run_sv_circos = false` switches it off.
 Pure Python (no Circos/matplotlib needed), run in the igv-reports image.
+
+## Fusion protein figure (ProteinPaint style)
+
+For every gene-fusion-like event among the reviewed events, `sv_fusion_figure.py` draws the 5' partner (top) and the 3' partner (bottom) as protein bars with
+UniProt domains, a black line under/over the part kept in the fusion, a dashed line between them, the breakpoint as `exon n / intron n, x AA`, and an
+in-frame / frameshift call. It appears below the split-read view when a table row is clicked and is written as `sv_report/fusion_figures/<event>.<5'>-<3'>.fusion.svg`
+(+ `<id>.fusion_summary.tsv`).
+Which side of each breakpoint is kept comes from the supporting reads (same as the cropped IGV windows); if there are none, the BND ALT notation or the SV type is
+used, else head-to-tail is assumed and the figure says so. Frame and amino-acid numbers come from the refGene transcript model and the genomic breakpoint
+(not from a fusion transcript) and are for orientation only.
+Domains: set `params.protein_domains_bed` to the UCSC UniProt domain track converted once to BED, e.g.
+`bigBedToBed https://hgdownload.soe.ucsc.edu/gbdb/hg38/uniprot/unipDomain.bb unipDomain.hg38.bed` (check the path/version on the UCSC download server; the file is bigBed 12+).
+Without it the figure shows the protein bars, breakpoints and frame only.

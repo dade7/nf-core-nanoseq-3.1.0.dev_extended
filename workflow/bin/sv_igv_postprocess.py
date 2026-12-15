@@ -42,6 +42,7 @@ def main():
     ap.add_argument("--html", required=True)
     ap.add_argument("--rows", required=True, help="*.top_events.rows.json from sv_merge_table.py")
     ap.add_argument("--svgs", default=None, help="JSON {event_id: svg} from sv_split_read_svg.py")
+    ap.add_argument("--fusions", default=None, help="JSON {event_id: svg} from sv_fusion_figure.py (shown below the split-read view)")
     ap.add_argument("--cuts", default=None,
                     help="Cas9 cut-site BED: embedded completely in every IGV session (igv-reports would only keep "
                          "the features inside the ~1 kb event windows)")
@@ -90,8 +91,13 @@ def main():
             sys.stderr.write("Cas9 cut track: %d session(s) now carry all %d cut sites\n" % (n, len(lines)))
         else:
             sys.stderr.write("sessionDictionary not found - cut track limited to the event windows\n")
-    if a.svgs:
-        svgs = json.load(open(a.svgs))
+    svgs = json.load(open(a.svgs)) if a.svgs else {}
+    if a.fusions:
+        for eid, fsvg in json.load(open(a.fusions)).items():
+            svgs[eid] = (svgs.get(eid) or "") + (
+                '<div style="margin-top:10px;border-top:1px solid #ccc;padding-top:6px"><b>Fusion protein view</b> '
+                '(5\' partner on top; black = retained part; domains from UniProt)</div>' + fsvg)
+    if svgs:
         block = SPLIT_BLOCK % json.dumps(svgs).replace("</", "<\\/")
         marker = '<div id="igvContainer">'
         if marker in html:
