@@ -116,3 +116,10 @@ A breakpoint inside an exon is kept exactly (the exon is cut; amino-acid count a
 A breakpoint in an intron is placed at the closest exon on the retained side: the last exon before it for the 5' partner,
 the first exon after it for the 3' partner (label `intron k`).
 UCSC (hg38) uses `chr1`-style names like our reference, so the UniProt domain BED needs no renaming (Ensembl/NCBI would use `1`).
+
+### Circos: chromosome bands, centromeres, gene labels
+
+* The chromosome ring shows the Giemsa bands and the centromere (red, with a red tick outside the ring) from the UCSC `cytoBand.txt.gz`.
+  Default: downloaded from `cytoband_url` (hg38); use `--cytoband /path/cytoBand.txt.gz` for a local copy or `--cytoband false` for plain chromosomes
+  (UCSC `chr1`-style names, same as the reference). Hover a band for its name.
+* Gene names of fusion-like events are placed so that they do not overlap each other or the chromosome names; a thin line connects each name to its breakpoint.

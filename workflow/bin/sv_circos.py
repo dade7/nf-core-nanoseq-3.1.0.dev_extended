@@ -12,6 +12,7 @@ Nothing here changes the table; it is only a graphical summary. Hover an element
 """
 import argparse
 import csv
+import gzip
 import math
 import re
 import sys
@@ -44,6 +45,26 @@ def load_fai(path, keep=None):
     return [(c, sizes[c]) for c in sorted(chroms, key=chr_key)]
 
 
+BAND_COL = {"gneg": "#f4f4f4", "gpos25": "#cfcfcf", "gpos50": "#a6a6a6", "gpos75": "#7a7a7a", "gpos100": "#4a4a4a",
+            "gvar": "#bcc4dc", "stalk": "#d9c3c3", "acen": "#c0392b"}
+
+
+def load_cytoband(path):
+    """UCSC cytoBand.txt(.gz): chrom, start, end, name, gieStain -> {chrom: [(start, end, name, stain)]}"""
+    by = {}
+    if not path:
+        return by
+    try:
+        fh = gzip.open(path, "rt") if str(path).endswith(".gz") else open(path)
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) >= 5 and f[1].isdigit() and f[2].isdigit():
+                by.setdefault(f[0], []).append((int(f[1]), int(f[2]), f[3], f[4]))
+    except (OSError, EOFError):
+        sys.stderr.write("circos: cytoband file %s could not be read, drawing plain chromosomes\n" % path)
+    return by
+
+
 def sv_class(r):
     t = (r.get("svtype") or "").upper()
     if t in ("BND", "TRA") or r.get("chrom") != r.get("chr2"):
@@ -67,6 +88,7 @@ def main():
     ap.add_argument("--min-link-span", type=int, default=1000000,
                     help="same-chromosome events at least this long are drawn as links, shorter ones only as ticks")
     ap.add_argument("--max-links", type=int, default=400, help="draw at most this many links (best score first)")
+    ap.add_argument("--cytoband", default=None, help="UCSC cytoBand.txt(.gz): draws Giemsa bands and marks centromeres (optional)")
     ap.add_argument("--prefix", required=True)
     a = ap.parse_args()
 
@@ -74,6 +96,7 @@ def main():
         rows = list(csv.DictReader(fh, delimiter="\t"))
     rows = [r for r in rows if num(r.get("num_callers"), 1) >= a.min_callers]
     chroms = load_fai(a.fai)
+    cyto = load_cytoband(a.cytoband)
     cidx = {c: i for i, (c, _) in enumerate(chroms)}
     gap_deg = 1.2
     total = float(sum(l for _, l in chroms))
@@ -109,17 +132,35 @@ def main():
                 % (x0, y0, r1, r1, large, x1, y1, x2, y2, r0, r0, large, x3, y3))
 
     s = []
-    s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" font-family="Arial, Helvetica, sans-serif">' % (W, W + 40, W, W + 40))
-    s.append('<rect width="100%" height="100%" fill="white"/>')
+    s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-340 -40 %d %d" width="%d" height="%d" font-family="Arial, Helvetica, sans-serif">' % (W + 470, W + 130, W + 470, W + 130))
+    s.append('<rect x="-340" y="-40" width="%d" height="%d" fill="white"/>' % (W + 470, W + 130))
     s.append('<text x="%d" y="24" text-anchor="middle" font-size="18" font-weight="bold">%s - structural variants (%d events, callers &#8805; %d)</text>' % (W / 2, escape(a.sample), len(rows), a.min_callers))
     s.append('<g transform="translate(0,30)">')
+    placed = []                                      # label boxes already used (chromosome names, then gene names)
     # chromosome ring
     for i, (c, l) in enumerate(chroms):
         t0 = math.radians(start[c])
         t1 = math.radians(start[c] + l / total * avail)
-        s.append('<path d="%s" fill="%s"><title>%s (%.1f Mb)</title></path>' % (arc(r_chr0, r_chr1, t0, t1), "#8a8a8a" if i % 2 == 0 else "#b8b8b8", escape(c), l / 1e6))
+        bands = cyto.get(c)
+        if bands:
+            for bs, be, bn, st in bands:
+                ba = math.radians(start[c] + min(bs, l) / total * avail)
+                bb = math.radians(start[c] + min(be, l) / total * avail)
+                if bb <= ba:
+                    continue
+                s.append('<path d="%s" fill="%s"><title>%s%s (%s)</title></path>' % (arc(r_chr0, r_chr1, ba, bb), BAND_COL.get(st, "#d0d0d0"), escape(c), escape(bn), "centromere" if st == "acen" else st))
+            s.append('<path d="%s" fill="none" stroke="#444" stroke-width="0.7"/>' % arc(r_chr0, r_chr1, t0, t1))
+            acen = [(bs, be) for bs, be, bn, st in bands if st == "acen"]
+            if acen:
+                ca = theta(c, (min(b[0] for b in acen) + max(b[1] for b in acen)) / 2.0)
+                x0, y0 = xy(ca, r_chr1)
+                x1, y1 = xy(ca, r_chr1 + 7)
+                s.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#c0392b" stroke-width="1.6"><title>%s centromere</title></line>' % (x0, y0, x1, y1, escape(c)))
+        else:
+            s.append('<path d="%s" fill="%s"><title>%s (%.1f Mb)</title></path>' % (arc(r_chr0, r_chr1, t0, t1), "#8a8a8a" if i % 2 == 0 else "#b8b8b8", escape(c), l / 1e6))
         tm = (t0 + t1) / 2
-        x, y = xy(tm, r_chr1 + 14)
+        x, y = xy(tm, r_chr1 + 17)
+        placed.append((x - 7 * len(c.replace("chr", "")) / 2 - 3, y - 8, x + 7 * len(c.replace("chr", "")) / 2 + 3, y + 8))
         s.append('<text x="%.1f" y="%.1f" font-size="11" text-anchor="middle" dominant-baseline="middle">%s</text>' % (x, y + 0, escape(c.replace("chr", ""))))
         # 50 Mb ticks
         for p in range(0, l, 50_000_000):
@@ -174,20 +215,44 @@ def main():
         if f:
             labels.append((t1, r.get("bp1_gene", "")))
             labels.append((t2, r.get("bp2_gene", "")))
-    seen = set()
-    for t, g in labels:
-        if not g or (g, round(t, 2)) in seen:
-            continue
-        seen.add((g, round(t, 2)))
-        x, y = xy(t, r_chr1 + 34)
-        s.append('<text x="%.1f" y="%.1f" font-size="11" font-weight="bold" fill="%s" text-anchor="middle" dominant-baseline="middle">%s</text>' % (x, y, FUSION, escape(g)))
+    # gene labels: nearest free spot, stepping outwards in rings when boxes would overlap; thin leader line to the chromosome ring
+    uniq = []
+    for t, g in sorted(labels, key=lambda x: x[0]):
+        if g and not any(g == g2 and abs(t - t2) < 0.01 for t2, g2 in uniq):
+            uniq.append((t, g))
+    fs, step = 11, 15
+    cands = sorted(((lv + 0.6 * abs(k), lv, k) for lv in range(0, 6) for k in range(-8, 9)), key=lambda c: c[0])
+    for t, g in uniq:
+        wpx, hpx = 6.6 * len(g) + 4, fs + 3
+        pick = None
+        for _, lv, k in cands:
+            tt = t + k * 0.028
+            rr = r_chr1 + 34 + lv * step
+            x, y = xy(tt, rr)
+            box = (x - wpx / 2, y - hpx / 2, x + wpx / 2, y + hpx / 2)
+            if box[1] < -25 or box[3] > W + 60 or box[0] < -330 or box[2] > W + 120:
+                continue
+            if any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
+                continue
+            pick = (x, y, box)
+            break
+        if pick is None:
+            x, y = xy(t, r_chr1 + 34)
+            pick = (x, y, (x - wpx / 2, y - hpx / 2, x + wpx / 2, y + hpx / 2))
+        x, y, box = pick
+        placed.append(box)
+        xa, ya = xy(t, r_chr1 + (8 if cyto else 1))
+        s.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="0.6" stroke-opacity="0.6"/>' % (xa, ya, x, y, FUSION))
+        s.append('<text x="%.1f" y="%.1f" font-size="%d" font-weight="bold" fill="%s" stroke="white" stroke-width="3" paint-order="stroke" text-anchor="middle" dominant-baseline="middle">%s</text>' % (x, y, fs, FUSION, escape(g)))
     # legend
-    lx, ly = 20, 60
+    lx, ly = -330, 60
     s.append('<g font-size="12">')
     for i, cls in enumerate(["DEL", "DUP", "INS", "INV", "TRA"]):
         s.append('<rect x="%d" y="%d" width="12" height="12" fill="%s"/><text x="%d" y="%d">%s (%d)</text>' % (lx, ly + i * 18, COL[cls], lx + 18, ly + i * 18 + 11, cls, counts.get(cls, 0)))
     i = 5
     s.append('<rect x="%d" y="%d" width="12" height="12" fill="%s"/><text x="%d" y="%d">gene-fusion-like link</text>' % (lx, ly + i * 18, FUSION, lx + 18, ly + i * 18 + 11))
+    if cyto:
+        s.append('<rect x="%d" y="%d" width="12" height="12" fill="%s"/><text x="%d" y="%d">centromere (UCSC cytoBand)</text>' % (lx, ly + 9 * 18, BAND_COL["acen"], lx + 18, ly + 9 * 18 + 11))
     s.append('<text x="%d" y="%d" fill="#555">outer ticks: breakpoints of all events</text>' % (lx, ly + 6 * 18 + 11))
     s.append('<text x="%d" y="%d" fill="#555">links: TRA and same-chromosome events &#8805; %d Mb</text>' % (lx, ly + 7 * 18 + 11, a.min_link_span // 1000000))
     s.append('<text x="%d" y="%d" fill="#555">link width ~ number of callers (%d links drawn)</text>' % (lx, ly + 8 * 18 + 11, len(links)))

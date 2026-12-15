@@ -131,7 +131,9 @@ workflow SV_ANNOTATE_REPORT {
      */
     ch_circos = Channel.empty()
     if (params.run_sv_circos != false) {
-        SV_CIRCOS( SV_TABLE.out.tsv, ch_fai.first() )
+        // UCSC cytoBand (Giemsa bands, centromeres): params.cytoband (local file) or params.cytoband_url; params.cytoband = false -> plain chromosomes
+        ch_cyto = Channel.value(params.cytoband == false ? file("${projectDir}/assets/NO_CYTOBAND", checkIfExists: true) : file(params.cytoband ?: params.cytoband_url))
+        SV_CIRCOS( SV_TABLE.out.tsv, ch_fai.first(), ch_cyto )
         ch_versions = ch_versions.mix(SV_CIRCOS.out.versions.first())
         ch_circos   = SV_CIRCOS.out.circos
     }
