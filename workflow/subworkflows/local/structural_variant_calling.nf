@@ -17,6 +17,9 @@ include { DYSGU                                } from '../../modules/local/dysgu
 include { BCFTOOLS_SORT as DYSGU_SORT_VCF      } from '../../modules/nf-core/bcftools/sort/main'
 include { TABIX_BGZIP as DYSGU_BGZIP_VCF       } from '../../modules/nf-core/tabix/bgzip/main'
 include { TABIX_TABIX as DYSGU_TABIX_VCF       } from '../../modules/nf-core/tabix/tabix/main'
+include { SEVERUS                               } from '../../modules/local/severus'
+include { BCFTOOLS_SORT as SEVERUS_SORT_VCF     } from '../../modules/nf-core/bcftools/sort/main'
+include { TABIX_TABIX as SEVERUS_TABIX_VCF      } from '../../modules/nf-core/tabix/tabix/main'
 include { DEBREAK                                } from '../../modules/local/debreak'
 include { BCFTOOLS_SORT as DEBREAK_SORT_VCF      } from '../../modules/nf-core/bcftools/sort/main'
 include { TABIX_BGZIP as DEBREAK_BGZIP_VCF       } from '../../modules/nf-core/tabix/bgzip/main'
@@ -75,6 +78,14 @@ workflow STRUCTURAL_VARIANT_CALLING {
         DEBREAK_TABIX_VCF( DEBREAK_SORT_VCF.out.vcf )
         ch_sv_calls = ch_sv_calls.mix( DEBREAK_SORT_VCF.out.vcf.join(DEBREAK_TABIX_VCF.out.tbi).map { meta, vcf, tbi -> [ meta, 'debreak', vcf, tbi ] } )
         ch_versions = ch_versions.mix(DEBREAK.out.versions, DEBREAK_SORT_VCF.out.versions, DEBREAK_TABIX_VCF.out.versions)
+    }
+
+    if (callers.contains('severus')) {
+        SEVERUS( ch_view_sortbam, ch_fasta )
+        SEVERUS_SORT_VCF( SEVERUS.out.sv_calls )
+        SEVERUS_TABIX_VCF( SEVERUS_SORT_VCF.out.vcf )
+        ch_sv_calls = ch_sv_calls.mix( SEVERUS_SORT_VCF.out.vcf.join(SEVERUS_TABIX_VCF.out.tbi).map { meta, vcf, tbi -> [ meta, 'severus', vcf, tbi ] } )
+        ch_versions = ch_versions.mix(SEVERUS.out.versions, SEVERUS_SORT_VCF.out.versions, SEVERUS_TABIX_VCF.out.versions)
     }
 
     emit:

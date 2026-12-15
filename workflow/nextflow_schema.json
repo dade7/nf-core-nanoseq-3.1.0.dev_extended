@@ -228,8 +228,8 @@
                     "type": "string",
                     "fa_icon": "fas fa-bezier-curve",
                     "description": "Tool(s) to use for structural variant calling.",
-                    "help_text": "One or multiple tools separated with commas.\n\n**Variant Calling:**\n\nGermline variant calling can currently be performed with the following variant callers:\n- SVs: sniffles, sniffles2, cutesv, dysgu and debreak.\nVariant calling is only available if '--call_variants' is set and the protocol is set to `DNA`. Usage of Singularity or Docker is highly encouraged.",
-                    "pattern": "^((sniffles|sniffles2|cutesv|dysgu|debreak)?,?)*(?<!,)$"
+                    "help_text": "One or multiple tools separated with commas.\n\n**Variant Calling:**\n\nGermline variant calling can currently be performed with the following variant callers:\n- SVs: sniffles, sniffles2, cutesv, dysgu, debreak and severus (tumor-only).\nVariant calling is only available if '--call_variants' is set and the protocol is set to `DNA`. Usage of Singularity or Docker is highly encouraged.",
+                    "pattern": "^((sniffles|sniffles2|cutesv|dysgu|debreak|severus)?,?)*(?<!,)$"
                 },
                 "split_mnps": {
                     "type": "boolean",

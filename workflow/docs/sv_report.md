@@ -72,3 +72,12 @@ The IGV view does not draw split-read links between the two loci. In-frame / ori
 * `nextflow.config`: `singularity.cacheDir` uses `$NXF_SINGULARITY_CACHEDIR` if set; new params (see above). `nextflow_schema.json` extended accordingly.
 * `workflows/nanoseq.nf`: parameter checks and the `SV_ANNOTATE_REPORT` call.
 * `assets/NO_MERGED|NO_ANNOTSV|NO_TARGETS`: empty placeholder files for optional inputs.
+
+## Severus as additional caller
+
+`structural_variant_caller = 'sniffles2,dysgu,debreak,severus'` also runs [Severus](https://github.com/KolmogorovLab/Severus) (module `modules/local/severus.nf`,
+tumor-only: `severus --target-bam <bam> --out-dir <id>_severus -t <cpus>`; image `severus:1.7--pyhdfd78af_0` from depot.galaxyproject.org). The VCF
+`all_SVs/severus_all.vcf` is sorted/indexed like the other callers, then prepared, merged with Jasmine and appears as `severus` in `callers` and as
+`severus_*` columns. Optional: `params.severus_vntr_bed` (VNTR BED recommended by the Severus authors) is passed as `--vntr-bed`; further options via
+`ext.args` of `SEVERUS`. Support reads are read from FORMAT `DV`. The exact Severus VCF layout (e.g. BND representation) has not been checked on real
+output yet: please look at the first merged table.
