@@ -98,11 +98,13 @@ def tx_exons(t):
 
 
 def snap(t, p, side):
-    """Breakpoint used for the protein figure.
+    """Breakpoint used for the protein figure and the frame call.
     * inside an exon: kept exactly (the exon is cut, as in the real fusion); label 'exon k'.
-    * in an intron: the closest of the two flanking exons is used (a tie goes to the exon on the retained side) and the
-      fusion is drawn at its exon junction: for a retained left part (side L) the boundary is the END of that exon,
-      for a retained right part (side R) its START, so the whole exon is kept on the retained side.
+    * in an intron: the fusion is drawn at the exon junction next to the breakpoint on the RETAINED side:
+      side L (genomic left part kept) -> the exon before the intron, boundary = its END;
+      side R (genomic right part kept) -> the exon after the intron, boundary = its START.
+      In transcript terms: the 5' partner keeps up to the last exon before the breakpoint, the 3' partner starts with the
+      first exon after it (e.g. BCR intron 1 -> exon 1 joined to ABL1 intron 1 -> exon 2 = e1a2).
     Returns (genomic boundary used for counting, label of the exon, note or '')."""
     n = len(t["exons"])
     for i, (s, e) in enumerate(t["exons"]):
@@ -111,13 +113,11 @@ def snap(t, p, side):
     for i in range(n - 1):
         e1, s2 = t["exons"][i][1], t["exons"][i + 1][0]
         if e1 < p <= s2:
-            d_up, d_dn = p - e1, s2 - p
-            pick_dn = d_dn < d_up or (d_dn == d_up and side == "R")
-            j = i + 1 if pick_dn else i
+            j = i + 1 if side == "R" else i
             k = (j + 1) if t["strand"] == "+" else (n - j)
             kin = (i + 1) if t["strand"] == "+" else (n - 1 - i)
             sj, ej = t["exons"][j]
-            return (ej if side == "L" else sj), "exon %d" % k, "%s: breakpoint in intron %d, closest exon %d used (exon junction)" % (t["gene"], kin, k)
+            return (ej if side == "L" else sj), "exon %d" % k, "%s: breakpoint in intron %d, exon %d used (exon junction)" % (t["gene"], kin, k)
     return p, feature_at(t, p), ""
 
 
