@@ -665,6 +665,76 @@
                     "default": "DEL,DUP,INS,INV,TRA",
                     "description": "Event classes for which an extra igv-reports HTML with the top igv_top_n events is written (TRA = translocation/BND)."
                 },
+                "severus_vntr_bed": {
+                    "type": "string",
+                    "description": "VNTR/tandem-repeat BED for Severus (GRCh38, chr-style names), e.g. human_GRCh38_no_alt_analysis_set.trf.bed from the Severus repository."
+                },
+                "igv_cut_bed": {
+                    "type": "string",
+                    "description": "BED with the Cas9 cut sites; shown as a track and embedded in every IGV session of the report."
+                },
+                "igv_min_insert": {
+                    "type": "integer",
+                    "default": 5,
+                    "description": "Split-read view: thin line between two alignments only if at least this many read bases fit neither window."
+                },
+                "igv_no_crop": {
+                    "type": "boolean",
+                    "description": "Do not crop the two-panel IGV windows to the retained side of each breakpoint."
+                },
+                "protein_domains_bed": {
+                    "type": "string",
+                    "description": "UCSC UniProt domain track (unipDomain.bb converted with bigBedToBed, chr-style names) for the fusion protein figure."
+                },
+                "cytoband": {
+                    "type": ["string", "boolean"],
+                    "description": "UCSC cytoBand.txt.gz for the Circos plot (Giemsa bands, centromeres). false = plain chromosomes. Downloaded from cytoband_url if not set."
+                },
+                "cytoband_url": {
+                    "type": "string",
+                    "default": "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cytoBand.txt.gz",
+                    "description": "Download location of the cytoBand table."
+                },
+                "run_sv_circos": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Circos plot of all events of the merged SV table."
+                },
+                "circos_min_callers": {
+                    "type": "integer",
+                    "default": 1,
+                    "description": "Circos plot: only events supported by at least this many callers."
+                },
+                "circos_min_link_span": {
+                    "type": "integer",
+                    "default": 1000000,
+                    "description": "Circos plot: same-chromosome events at least this long (bp) are drawn as links."
+                },
+                "run_sv_consensus": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Junction consensus (spoa) of the breakpoint reads for primer design."
+                },
+                "sv_consensus_classes": {
+                    "type": "string",
+                    "default": "TRA,DEL,DUP,INV",
+                    "description": "Event classes for which a junction consensus is built."
+                },
+                "sv_consensus_flank": {
+                    "type": "integer",
+                    "default": 250,
+                    "description": "Bases of read sequence kept on each side of the junction for the consensus."
+                },
+                "sv_consensus_min_reads": {
+                    "type": "integer",
+                    "default": 3,
+                    "description": "Minimum number of junction reads for a consensus."
+                },
+                "container_spoa": {
+                    "type": "string",
+                    "default": "https://depot.galaxyproject.org/singularity/spoa:4.1.6--h3be2455_0",
+                    "description": "Container image for spoa (junction consensus for primer design)."
+                },
                 "container_jasmine": {
                     "type": "string",
                     "description": "Pinned container image for Jasmine."
