@@ -91,12 +91,45 @@ def feature_at(t, p):
     return "outside transcript"
 
 
-def snap(t, p):
-    """Breakpoint used for the protein figure. Inside an exon it is kept exactly (the exon is cut, as in the real
-    fusion). In an intron the spliced fusion keeps the last exon before it (5' partner) / the first exon after it
-    (3' partner), i.e. the closest exon on the retained side, which is what the coding-base count does.
-    Returns (genomic boundary used for counting, label)."""
-    return p, feature_at(t, p)
+def tx_exons(t):
+    """[(k, start, end)] exons numbered 1..n in transcript direction"""
+    ex = t["exons"] if t["strand"] == "+" else t["exons"][::-1]
+    return [(i + 1, s, e) for i, (s, e) in enumerate(ex)]
+
+
+def snap(t, p, side):
+    """Breakpoint used for the protein figure.
+    * inside an exon: kept exactly (the exon is cut, as in the real fusion); label 'exon k'.
+    * in an intron: the closest of the two flanking exons is used (a tie goes to the exon on the retained side) and the
+      fusion is drawn at its exon junction: for a retained left part (side L) the boundary is the END of that exon,
+      for a retained right part (side R) its START, so the whole exon is kept on the retained side.
+    Returns (genomic boundary used for counting, label of the exon, note or '')."""
+    n = len(t["exons"])
+    for i, (s, e) in enumerate(t["exons"]):
+        if s < p <= e:
+            return p, "exon %d" % ((i + 1) if t["strand"] == "+" else (n - i)), ""
+    for i in range(n - 1):
+        e1, s2 = t["exons"][i][1], t["exons"][i + 1][0]
+        if e1 < p <= s2:
+            d_up, d_dn = p - e1, s2 - p
+            pick_dn = d_dn < d_up or (d_dn == d_up and side == "R")
+            j = i + 1 if pick_dn else i
+            k = (j + 1) if t["strand"] == "+" else (n - j)
+            kin = (i + 1) if t["strand"] == "+" else (n - 1 - i)
+            sj, ej = t["exons"][j]
+            return (ej if side == "L" else sj), "exon %d" % k, "%s: breakpoint in intron %d, closest exon %d used (exon junction)" % (t["gene"], kin, k)
+    return p, feature_at(t, p), ""
+
+
+def exon_aa(t):
+    """[(k, aa_start, aa_end)] coding part of every exon on the amino-acid axis (transcript direction)"""
+    out, pos = [], 0
+    for k, s, e in tx_exons(t):
+        c = max(0, min(e, t["cds1"]) - max(s, t["cds0"]))
+        if c:
+            out.append((k, pos / 3.0, (pos + c) / 3.0))
+        pos += c
+    return out
 
 
 def domains_for(t, dom_by_chrom):
@@ -173,8 +206,9 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
         notes.append("retained parts are both 5' or both 3' ends: no productive sense fusion in this orientation")
     (t5, p5, sd5, d5), (t3, p3, sd3, d3) = five, three
     tot5, tot3 = cds_total(t5), cds_total(t3)
-    b5, f5 = snap(t5, p5)
-    b3, f3 = snap(t3, p3)
+    b5, f5, i5 = snap(t5, p5, sd5)
+    b3, f3, i3 = snap(t3, p3, sd3)
+    infos = [x for x in (i5, i3) if x]
     l5, l3 = cds_left(t5, b5), cds_left(t3, b3)
     n5 = l5 if sd5 == "L" else tot5 - l5                  # coding bases of the 5' partner that are kept
     n3 = (tot3 - l3) if sd3 == "L" else l3                # coding bases of the 3' partner lying before the junction
@@ -204,7 +238,7 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
             if nme not in names:
                 names.append(nme)
     leg_rows = (len(names) + 3) // 4
-    H = 300 + leg_rows * 18 + 20 * len(notes)
+    H = 316 + leg_rows * 18 + 20 * (len(notes) + len(infos))
     s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" font-family="Arial, Helvetica, sans-serif">' % (W, H, W, H)]
     s.append('<rect width="100%" height="100%" fill="white"/>')
     s.append('<text x="10" y="22" font-size="16" font-weight="bold">%s::%s</text>' % (escape(t5["gene"]), escape(t3["gene"])))
@@ -214,17 +248,24 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
     col = "#0a7d2c" if frame.startswith("in frame") else ("#b00020" if frame.startswith("out") else "#7a5a00")
     s.append('<text x="10" y="62" font-size="13" font-weight="bold" fill="%s">%s</text>' % (col, escape(frame)))
 
-    def bar(t, y, ln, dm):
+    def bar(t, y, ln, dm, above=True):
         w = ln * sc
         s.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="white" stroke="#333"/>' % (left, y, w, bh))
         for nme, a, b in dm:
             s.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="%s" fill-opacity="0.75"><title>%s (aa %d-%d)</title></rect>' % (
                 left + (a - 1) * sc, y + 1, max((b - a + 1) * sc, 1.5), bh - 2, colour(nme), escape(nme), a, b))
+        ea = exon_aa(t)
+        for i, (k, a0, a1) in enumerate(ea):
+            if i:
+                xx = left + a0 * sc
+                s.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="#222" stroke-width="0.8" stroke-dasharray="3,2"/>' % (xx, y, xx, y + bh))
+            if (a1 - a0) * sc >= 11:
+                s.append('<text x="%.1f" y="%d" font-size="8" fill="#555" text-anchor="middle"><title>exon %d, aa %d-%d</title>%d</text>' % (left + (a0 + a1) / 2.0 * sc, (y - 3) if above else (y + bh + 10), k, int(a0) + 1, int(a1), k))
         s.append('<text x="%.1f" y="%d" font-size="13" dominant-baseline="middle">%s</text>' % (left + w + 8, y + bh / 2, escape(t["gene"])))
         s.append('<text x="%.1f" y="%d" font-size="10" fill="#666" dominant-baseline="middle">%d aa</text>' % (left + w + 8, y + bh / 2 + 14, ln))
 
     bar(t5, y5, len5, d5)
-    bar(t3, y3, len3, d3)
+    bar(t3, y3, len3, d3, above=False)
     # retained parts
     x5 = left + aa5 * sc
     x3 = left + aa3 * sc
@@ -233,8 +274,12 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
     s.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="black" stroke-width="4"/>' % (left, ya, x5, ya))
     s.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="black" stroke-width="4"/>' % (x3, yb, left + len3 * sc, yb))
     s.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="black" stroke-width="1" stroke-dasharray="4,3"/>' % (x5, ya, x3, yb))
-    s.append('<text x="%.1f" y="%d" font-size="12" text-anchor="end">%s, %d AA</text>' % (x5 + 4, ya + 20, escape(f5), aa5))
-    s.append('<text x="%.1f" y="%d" font-size="12" text-anchor="start">%s, %d AA</text>' % (x3 - 4, yb - 8, escape(f3), aa3))
+    if x3 >= x5:      # connector runs down to the right: 5' label left of it, 3' label right of it
+        s.append('<text x="%.1f" y="%d" font-size="12" text-anchor="end">%s, %d AA</text>' % (x5 - 6, ya + 18, escape(f5), aa5))
+        s.append('<text x="%.1f" y="%d" font-size="12" text-anchor="start">%s, %d AA</text>' % (x3 + 6, yb - 8, escape(f3), aa3))
+    else:
+        s.append('<text x="%.1f" y="%d" font-size="12" text-anchor="start">%s, %d AA</text>' % (x5 + 6, ya + 18, escape(f5), aa5))
+        s.append('<text x="%.1f" y="%d" font-size="12" text-anchor="end">%s, %d AA</text>' % (x3 - 6, yb - 8, escape(f3), aa3))
     # legend
     ly = y3 + bh + 40
     for i, nme in enumerate(names):
@@ -245,10 +290,14 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
     if not names:
         s.append('<text x="10" y="%d" font-size="11" fill="#666">no protein domains shown (no domain file given or none in the retained region)</text>' % ly)
         ny = ly + 20
+    for n in infos:
+        s.append('<text x="10" y="%d" font-size="11" fill="#444">&#8505; %s</text>' % (ny, escape(n)))
+        ny += 16
     for n in notes:
         s.append('<text x="10" y="%d" font-size="11" fill="#b36b00">&#9888; %s</text>' % (ny, escape(n)))
         ny += 16
-    s.append('<text x="10" y="%d" font-size="10" fill="#888">Derived from the genomic breakpoint and the refGene transcript model (not from a fusion transcript); domains: UniProt (UCSC unipDomain). Research use only.</text>' % (H - 8))
+    s.append('<text x="10" y="%d" font-size="10" fill="#888">Derived from the genomic breakpoint and the refGene transcript model (not from a fusion transcript).</text>' % (H - 22))
+    s.append('<text x="10" y="%d" font-size="10" fill="#888">Dashed lines = exon junctions, numbers = exons; domains: UniProt (UCSC unipDomain). Research use only.</text>' % (H - 8))
     s.append('</svg>')
     return "\n".join(s), {"five": t5["gene"], "three": t3["gene"], "frame": frame, "aa5": aa5, "aa3": aa3, "f5": f5, "f3": f3, "orientation": src}
 
