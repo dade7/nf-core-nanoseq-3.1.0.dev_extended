@@ -35,7 +35,7 @@ def main():
     ap.add_argument("--pass-only", action="store_true", help="keep FILTER == PASS or '.' only")
     args = ap.parse_args()
 
-    n_in = n_out = n_invalid = n_mates = 0
+    n_in = n_out = n_invalid = n_mates = n_nopartner = 0
     has_strands_hdr = False
     n_strands = 0
     kept_ids = set()          # original IDs of kept records (to drop the second mate of a BND pair)
@@ -123,6 +123,16 @@ def main():
                             order.append("END")
                 except ValueError:
                     pass
+            # DeBreak writes END = POS for many translocations: the partner position is then missing (END is not on CHR2) ->
+            # such a record cannot be placed, merged or annotated at its second breakpoint: drop it (counted in the log)
+            if svtype in ("TRA", "BND") and not BND_RE.search(alt) and "CHR2_POS" not in info:
+                try:
+                    if str(info.get("CHR2", f[0])) != f[0] and int(info.get("END", -1)) == pos:
+                        n_nopartner += 1
+                        n_out -= 1
+                        continue
+                except ValueError:
+                    pass
             if svtype not in ("BND", "TRA") and "SVLEN" not in info:
                 if "END" in info:
                     info["SVLEN"] = str(int(info["END"]) - pos)
@@ -159,7 +169,7 @@ def main():
             f[2] = "%s:%d" % (args.caller, n_out)
             f[7] = ";".join(k if info[k] is True else "%s=%s" % (k, info[k]) for k in order)
             fout.write("\t".join(f) + "\n")
-    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig), %d second mates of breakend pairs dropped, STRANDS set/normalised on %d\n" % (args.caller, n_in, n_out, n_invalid, n_mates, n_strands))
+    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig), %d second mates of breakend pairs dropped, STRANDS set/normalised on %d, %d translocations without partner position dropped\n" % (args.caller, n_in, n_out, n_invalid, n_mates, n_strands, n_nopartner))
 
 
 if __name__ == "__main__":

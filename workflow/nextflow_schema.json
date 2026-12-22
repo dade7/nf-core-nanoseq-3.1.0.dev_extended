@@ -735,6 +735,11 @@
                     "default": "https://depot.galaxyproject.org/singularity/spoa:4.1.6--h3be2455_0",
                     "description": "Container image for spoa (junction consensus for primer design)."
                 },
+                "jasmine_ignore_strand": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Jasmine merge: ignore strand/orientation (--ignore_strand). Also merges translocations whose orientation is missing (DeBreak) or differs; default false = strand-aware."
+                },
                 "container_jasmine": {
                     "type": "string",
                     "description": "Pinned container image for Jasmine."
