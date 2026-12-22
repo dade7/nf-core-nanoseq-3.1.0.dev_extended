@@ -36,6 +36,8 @@ def main():
     args = ap.parse_args()
 
     n_in = n_out = n_invalid = n_mates = 0
+    has_strands_hdr = False
+    n_strands = 0
     kept_ids = set()          # original IDs of kept records (to drop the second mate of a BND pair)
     contigs = {}
     with open_text(args.vcf) as fin, open(args.out, "w") as fout:
@@ -44,12 +46,16 @@ def main():
                 m = CONTIG_RE.match(line)
                 if m:
                     contigs[m.group(1)] = int(m.group(2))
+                if line.startswith("##INFO=<ID=STRANDS,"):
+                    has_strands_hdr = True
                 fout.write(line)
                 continue
             if line.startswith("#"):
                 fout.write(
                     '##INFO=<ID=CALLER,Number=1,Type=String,Description="Caller that produced this record">\n'
                 )
+                if not has_strands_hdr:
+                    fout.write('##INFO=<ID=STRANDS,Number=1,Type=String,Description="Strand orientation of the breakpoints (set by sv_prepare_vcf.py where a caller omits it)">\n')
                 fout.write(line)
                 continue
             f = line.rstrip("\n").split("\t")
@@ -135,13 +141,25 @@ def main():
                 info["END"] = str(info["CHR2_POS"])
                 if "END" not in order:
                     order.append("END")
+            # Jasmine only merges records of the same type AND strand ("chr5_DEL_+-" and "chr5_DEL_" are separate graphs).
+            # Callers differ: Severus writes STRANDS, sniffles2 writes STRAND (= strands of the supporting READS, which Jasmine
+            # does not read), dysgu and DeBreak write nothing. DEL/DUP/INS have one orientation by definition and an inversion is
+            # reported with either breakpoint orientation -> write the same STRANDS for every caller so that they can merge.
+            # BND/TRA are left as written.
+            canon = {"DEL": "+-", "DUP": "-+", "INS": "+-", "INV": "++"}
+            new_strands = canon.get(svtype)
+            if new_strands and info.get("STRANDS") != new_strands:
+                info["STRANDS"] = new_strands
+                if "STRANDS" not in order:
+                    order.append("STRANDS")
+                n_strands += 1
             info["CALLER"] = args.caller
             if "CALLER" not in order:
                 order.append("CALLER")
             f[2] = "%s:%d" % (args.caller, n_out)
             f[7] = ";".join(k if info[k] is True else "%s=%s" % (k, info[k]) for k in order)
             fout.write("\t".join(f) + "\n")
-    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig), %d second mates of breakend pairs dropped\n" % (args.caller, n_in, n_out, n_invalid, n_mates))
+    sys.stderr.write("%s: %d records read, %d written, %d dropped (coordinates outside contig), %d second mates of breakend pairs dropped, STRANDS set/normalised on %d\n" % (args.caller, n_in, n_out, n_invalid, n_mates, n_strands))
 
 
 if __name__ == "__main__":
