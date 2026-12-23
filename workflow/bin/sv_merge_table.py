@@ -732,6 +732,8 @@ def main():
     selections = OrderedDict([("ALL", eligible[: a.top_n])])
     for g in [x.strip().upper() for x in a.groups.split(",") if x.strip()]:
         selections[g] = [r for r in eligible if sv_class(r) == g][: a.top_n]
+    # every gene-fusion-like event (breakpoints in two different genes) gets its own HTML report: no minimum caller count, no top-N cut
+    selections["FUSION"] = [r for r in rows if r["gene_fusion_like"] == "yes"]
     for g, top in selections.items():
         with open("%s.top_events.%s.bedpe" % (a.prefix, g), "w") as fh:
             for r in top:

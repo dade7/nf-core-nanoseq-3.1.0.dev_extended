@@ -83,7 +83,9 @@ process IGV_REPORT {
     for bp in view/*.top_events.*.bedpe; do
         g=\${bp##*.top_events.}; g=\${g%.bedpe}
         rows=${meta.id}.top_events.\$g.rows.json
-        if [ "\$g" = "ALL" ]; then out=${meta.id}.sv_review.html; else out=${meta.id}.sv_review.top_\$g.html; fi
+        if [ "\$g" = "ALL" ]; then out=${meta.id}.sv_review.html
+        elif [ "\$g" = "FUSION" ]; then out=${meta.id}.sv_review.gene_fusion_like.html
+        else out=${meta.id}.sv_review.top_\$g.html; fi
         if [ -s \$bp ]; then
             create_report \$bp \\
                 --fasta $fasta \\
@@ -97,7 +99,7 @@ process IGV_REPORT {
             sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json --fusions ${meta.id}.fusion_svgs.json $cut_arg --out \$out
             rm raw.\$g.html
         else
-            echo "<html><body><h3>${meta.id}: no \$g structural variants passed the selection (igv_min_callers=${params.igv_min_callers})</h3></body></html>" > \$out
+            echo "<html><body><h3>${meta.id}: no \$g structural variants to show (selection: igv_min_callers=${params.igv_min_callers}, igv_groups)</h3></body></html>" > \$out
         fi
     done
 
