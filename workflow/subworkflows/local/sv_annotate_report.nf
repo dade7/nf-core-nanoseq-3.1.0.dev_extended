@@ -1,7 +1,7 @@
 /*
  * Structural variant post-processing for lab review
  *   1. give every caller record a unique ID (SV_PREPARE_VCF)
- *   2. merge the callers with Jasmine (only when > 1 caller was run)
+ *   2. merge the callers with Jasmine (only when > 1 caller was run; SV_TRA_ORIENT harmonises the translocation orientation first)
  *   3. annotate / rank with AnnotSV (optional)
  *   4. build the Excel-filterable table (num_callers, callers, per-caller metrics, refGene breakpoint genes,
  *      target overlap, AnnotSV columns, score)
@@ -10,6 +10,7 @@
  */
 
 include { SV_PREPARE_VCF   } from '../../modules/local/sv_prepare_vcf'
+include { SV_TRA_ORIENT   } from '../../modules/local/sv_tra_orient'
 include { JASMINE_MERGE    } from '../../modules/local/jasmine'
 include { ANNOTSV_INSTALL  } from '../../modules/local/annotsv_install'
 include { ANNOTSV          } from '../../modules/local/annotsv'
@@ -55,7 +56,18 @@ workflow SV_ANNOTATE_REPORT {
      * 2. merge callers
      */
     if (callers.size() > 1) {
-        JASMINE_MERGE( ch_grouped )
+        // translocations: one orientation label for all callers (and orientation for dysgu / DeBreak from close oriented calls of
+        // other callers), otherwise the same event of two callers lands in different Jasmine graphs; --sv_tra_orient false = off
+        ch_for_merge = ch_grouped
+        if (!params.containsKey('sv_tra_orient') || params.sv_tra_orient) {
+            SV_TRA_ORIENT( ch_grouped )
+            ch_versions  = ch_versions.mix(SV_TRA_ORIENT.out.versions.first())
+            // keep the order of --structural_variant_caller (SUPP_VEC follows the file order)
+            ch_for_merge = SV_TRA_ORIENT.out.vcf.map { meta, names, vcfs ->
+                [ meta, names, names.collect { n -> vcfs.find { it.name.endsWith(".${n}.prepared.vcf") } } ]
+            }
+        }
+        JASMINE_MERGE( ch_for_merge )
         ch_versions = ch_versions.mix(JASMINE_MERGE.out.versions.first())
         ch_merged   = JASMINE_MERGE.out.vcf.map { meta, names, vcf -> [ meta, vcf ] }
     } else {

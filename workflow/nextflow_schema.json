@@ -740,6 +740,11 @@
                     "default": false,
                     "description": "Jasmine merge: ignore strand/orientation (--ignore_strand). Also merges translocations whose orientation is missing (DeBreak) or differs; default false = strand-aware."
                 },
+                "sv_tra_orient": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Before the Jasmine merge: common orientation label for translocations of all callers, taken from close oriented calls for dysgu/DeBreak (SV_TRA_ORIENT)."
+                },
                 "container_jasmine": {
                     "type": "string",
                     "description": "Pinned container image for Jasmine."
