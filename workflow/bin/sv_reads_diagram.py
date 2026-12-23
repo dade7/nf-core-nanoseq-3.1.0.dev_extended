@@ -35,7 +35,7 @@ import pysam
 from sv_split_read_svg import blocks_of
 
 COL_A, COL_B, COL_GREY, COL_TXT = "#1f78b4", "#e6550d", "#9e9e9e", "#333333"
-W, XL, XR, ANN_X = 960, 190, 700, 716
+W, XL, XR, ANN_X = 1040, 270, 750, 766
 
 
 def fmt(n):
@@ -307,7 +307,7 @@ def make_svg(ev, bam, tbx, tol, max_reads, min_insert, max_span, far):
                     else:
                         rows_svg.append('<polygon points="%.1f,%d %.1f,%d %.1f,%d" fill="white" fill-opacity="0.9"/>' % (xs + 9, ya + 2, xs + 3, ya + 6, xs + 9, ya + 10))
                 rows_svg.append('</g>')
-                nm = r["name"] if len(r["name"]) <= 14 else r["name"][:12] + "…"
+                nm = r["name"] if len(r["name"]) <= 44 else r["name"][:42] + "…"
                 rows_svg.append('<text x="%d" y="%d" text-anchor="end" fill="#333" font-size="10"><title>%s</title>%s</text>' % (XL - 8, ya + 10, escape(r["name"]), escape(nm)))
                 note = "MAPQ %d/%d" % (r["mapq_a"], r["mapq_b"])
                 if r["flipped"]:
@@ -348,7 +348,7 @@ def make_svg(ev, bam, tbx, tol, max_reads, min_insert, max_span, far):
             y += 40
     height = y + 36
     # header + axis (drawn first in the output)
-    s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="70%%" font-family="Helvetica,Arial,sans-serif" font-size="11">' % (W, height))
+    s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="60%%" font-family="Helvetica,Arial,sans-serif" font-size="11">' % (W, height))
     s.append('<rect width="100%" height="100%" fill="white"/>')
     s.append('<text x="8" y="16" font-size="13" font-weight="bold">%s  %s  %s:%s (blue)  →  %s:%s (orange)</text>'
              % (escape(ev["event_id"]), escape(str(ev["svtype"])), escape(c1), fmt(p1), escape(c2), fmt(p2)))
