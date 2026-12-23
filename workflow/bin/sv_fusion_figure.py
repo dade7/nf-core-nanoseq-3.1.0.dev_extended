@@ -11,7 +11,9 @@ Inputs
   --refgene   UCSC refGene as BED12 (bgzip or plain), names GENE|NM_x (refgene_to_bed12.py)
   --domains   optional BED (bigBedToBed of UCSC unipDomain.bb, BED12+: chrom start end name ... strand ... blocks)
   --windows   optional JSON from sv_support_bam.py: which side of each breakpoint the reads cover (L/R)
-Orientation of each partner, in this priority: read sides (--windows) > BND ALT bracket notation > svtype
+Orientation of each partner: the orientation with the highest support = split-read votes of the alignments at both breakpoints
+(--windows) + supporting reads of the callers that state it (table column junction_strands_support); without such evidence
+BND ALT bracket notation > svtype
 (DEL: bp1 left/bp2 right, DUP: reverse) > assumed head-to-tail (bp1 gene = 5', bp2 gene = 3'; marked in the figure).
 All numbers are derived from the transcript model of the refGene entry; they describe the genomic breakpoint, not
 the (unknown) exact fusion transcript. Research use only, no clinical interpretation.
@@ -187,11 +189,54 @@ def sides_from_alt(alt):
     return ("L" if first_is_base else "R", "R" if "[" in alt else "L")
 
 
+LABELS = ("++", "+-", "-+", "--")
+
+
+def side_pair(lab):
+    return ("L" if lab[0] == "+" else "R", "L" if lab[1] == "+" else "R")
+
+
+def orientation_evidence(r, view):
+    """-> {label: (reads, calls)}; label = two characters, '+' = sequence left of the breakpoint retained (row frame).
+    reads = alignments voting for both sides (minimum of the two breakpoint votes), calls = supporting reads of the callers."""
+    calls = {}
+    for kv in str(r.get("junction_strands_support") or "").split(","):
+        lab, _, n = kv.partition(":")
+        if lab in LABELS and n.replace(".", "", 1).isdigit():
+            calls[lab] = float(n)
+    votes = (view or {}).get("votes") or []
+    ev = {}
+    for lab in LABELS:
+        rd = 0.0
+        if len(votes) == 2:
+            s1, s2 = side_pair(lab)
+            rd = float(min(votes[0].get(s1, 0), votes[1].get(s2, 0)))
+        if rd or calls.get(lab):
+            ev[lab] = (rd, calls.get(lab, 0.0))
+    return ev
+
+
+def decide_orientation(ev):
+    """-> (label, source text, note) from the evidence, or None. Highest total (reads + calls) wins, a tie goes to the callers."""
+    if not ev:
+        return None
+    ranked = sorted(ev.items(), key=lambda kv: (-(kv[1][0] + kv[1][1]), -kv[1][1]))
+    lab, (rd, cl) = ranked[0]
+    src = "reads+calls" if rd and cl else ("reads" if rd else "calls")
+    note = ""
+    if len(ranked) > 1:
+        lab2, (rd2, cl2) = ranked[1]
+        src += " (conflict)"
+        note = "conflicting orientation: shown %s = %g reads + %g caller reads; other %s = %g reads + %g caller reads (low support: check the split reads in IGV)" % (
+            lab, rd, cl, lab2, rd2, cl2)
+    return lab, src, note
+
+
 def colour(name):
     return PALETTE[int(hashlib.md5(name.encode()).hexdigest(), 16) % len(PALETTE)]
 
 
-def figure(ev, t1, t2, sides, src, doms1, doms2):
+def figure(ev, t1, t2, sides, src, doms1, doms2, ev_note=""):
     s1, s2 = sides
     def retains_start(t, sd):
         return (sd == "L" and t["strand"] == "+") or (sd == "R" and t["strand"] == "-")
@@ -225,6 +270,8 @@ def figure(ev, t1, t2, sides, src, doms1, doms2):
         frame = "out of frame (frameshift)"
     if src == "assumed":
         notes.append("orientation not determined from reads/ALT: assumed head-to-tail (first breakpoint = 5' partner)")
+    if ev_note:
+        notes.append(ev_note)
 
     W, left, right = 780, 70, 90
     pw = W - left - right
@@ -339,9 +386,11 @@ def main():
             if not t1 or not t2 or cds_total(t1) == 0 or cds_total(t2) == 0:
                 continue
             ev = {"chrom": r["chrom"], "pos": int(r["pos"]), "chr2": r["chr2"], "pos2": int(r["pos2"])}
-            v = (views.get(eid) or {}).get("sides") or []
-            if len(v) == 2 and v[0] and v[1]:
-                sides, src = (v[0], v[1]), "reads"
+            decided = decide_orientation(orientation_evidence(r, views.get(eid)))
+            ev_note = ""
+            if decided:
+                lab, src, ev_note = decided
+                sides = side_pair(lab)
             elif sides_from_alt(r.get("bnd_orientation") or ""):
                 sides, src = sides_from_alt(r["bnd_orientation"]), "ALT"
             elif (r.get("svtype") or "").upper() == "DEL":
@@ -350,16 +399,16 @@ def main():
                 sides, src = ("R", "L"), "svtype"
             else:
                 sides, src = (("L" if t1["strand"] == "+" else "R"), ("R" if t2["strand"] == "+" else "L")), "assumed"
-            svg, info = figure(ev, t1, t2, sides, src, domains_for(t1, dom), domains_for(t2, dom))
+            svg, info = figure(ev, t1, t2, sides, src, domains_for(t1, dom), domains_for(t2, dom), ev_note)
             out[eid] = svg
             fn = os.path.join(a.outdir, "%s.%s-%s.fusion.svg" % (eid, info["five"], info["three"]))
             with open(fn, "w") as fh:
                 fh.write('<?xml version="1.0" encoding="UTF-8"?>\n' + svg + "\n")
-            summ.append([eid, info["five"], info["three"], info["f5"], info["aa5"], info["f3"], info["aa3"], info["frame"], info["orientation"]])
+            summ.append([eid, info["five"], info["three"], info["f5"], info["aa5"], info["f3"], info["aa3"], info["frame"], info["orientation"], ev_note])
     json.dump(out, open(a.out_json, "w"))
     if a.summary:
         with open(a.summary, "w") as fh:
-            fh.write("event_id\tgene_5prime\tgene_3prime\tbreakpoint_5prime\taa_5prime\tbreakpoint_3prime\taa_3prime\treading_frame\torientation_source\n")
+            fh.write("event_id\tgene_5prime\tgene_3prime\tbreakpoint_5prime\taa_5prime\tbreakpoint_3prime\taa_3prime\treading_frame\torientation_source\torientation_note\n")
             for x in summ:
                 fh.write("\t".join(map(str, x)) + "\n")
     sys.stderr.write("fusion figures: %d\n" % len(out))

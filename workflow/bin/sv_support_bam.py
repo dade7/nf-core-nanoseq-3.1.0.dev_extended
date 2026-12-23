@@ -83,8 +83,8 @@ def supports(a, bp_chrom, bp_pos, partner, svtype, svlen, tol, min_clip):
     return False
 
 
-def side_of(alignments, chrom, pos, tol):
-    """Which side of the breakpoint the aligned read parts lie: 'L', 'R' or '' (unclear)."""
+def side_votes(alignments, chrom, pos, tol):
+    """Number of supporting alignments whose aligned read part lies left ('L') / right ('R') of the breakpoint."""
     votes = Counter()
     for al in alignments:
         for (c, rs, re_, qs, qe, st) in blocks_of(al)[0]:
@@ -96,6 +96,12 @@ def side_of(alignments, chrom, pos, tol):
                 votes["L"] += 1
             elif right and not left:
                 votes["R"] += 1
+    return votes
+
+
+def side_of(alignments, chrom, pos, tol):
+    """Which side of the breakpoint the aligned read parts lie: 'L', 'R' or '' (unclear)."""
+    votes = side_votes(alignments, chrom, pos, tol)
     n = sum(votes.values())
     if n >= 2:
         side, k = votes.most_common(1)[0]
@@ -174,7 +180,8 @@ def main():
         if two_panels:
             sides = ["", ""] if a.no_crop else [side_of(found[i][0], bps[i][0], bps[i][1], a.tol) for i in range(2)]
             wins = [window(bps[i][1], sides[i], a.flank, a.margin) for i in range(2)]
-            views[eid] = {"windows": [[bps[i][0], wins[i][0], wins[i][1]] for i in range(2)], "sides": sides}
+            votes = [dict(side_votes(found[i][0], bps[i][0], bps[i][1], a.tol)) for i in range(2)]  # {"L": n, "R": m} per breakpoint
+            views[eid] = {"windows": [[bps[i][0], wins[i][0], wins[i][1]] for i in range(2)], "sides": sides, "votes": votes}
         for i, (c, p) in enumerate(bps):
             hits, others = found[i]
             n_all = len(hits)

@@ -132,6 +132,108 @@ def caller_metrics(rec):
 
 
 # ----------------------------------------------------------------------------
+# junction orientation (which sides of the two breakpoints are joined)
+# ----------------------------------------------------------------------------
+LABELS = ("++", "+-", "-+", "--")
+
+
+def alt_strands(alt):
+    """breakend ALT -> two characters, one per breakpoint: '+' = the sequence LEFT of the breakpoint is part of the junction,
+    '-' = the sequence RIGHT of it (same scheme as Severus' STRANDS and bin/sv_tra_orient.py); None for a non-breakend ALT"""
+    if not BND_RE.search(alt or ""):
+        return None
+    if alt.startswith("]"):
+        return "-+"
+    if alt.startswith("["):
+        return "--"
+    if alt.endswith("["):
+        return "+-"
+    if alt.endswith("]"):
+        return "++"
+    return None
+
+
+def make_alt(label, base, chrom, pos):
+    p = "%s:%d" % (chrom, pos)
+    return {"+-": "%s[%s[", "-+": "]%s]%s", "++": "%s]%s]", "--": "[%s[%s"}[label] % ((base, p) if label in ("+-", "++") else (p, base))
+
+
+def member_strands(rec, ev):
+    """orientation label of one caller record, written in the frame of the event (first breakpoint = ev chrom/pos)"""
+    lab = alt_strands(rec["alt"])
+    if lab is None:
+        st = rec["info"].get("STRANDS")
+        lab = st if st in LABELS else None
+    if lab is None:
+        return None
+    if rec["chrom"] == ev["chrom"] and rec["chr2"] == ev["chr2"]:
+        if rec["chrom"] != rec["chr2"]:
+            return lab
+        same = abs(rec["pos"] - ev["pos"]) + abs(rec["pos2"] - ev["pos2"])
+        swap = abs(rec["pos"] - ev["pos2"]) + abs(rec["pos2"] - ev["pos"])
+        return lab if same <= swap else lab[::-1]
+    if rec["chrom"] == ev["chr2"] and rec["chr2"] == ev["chrom"]:
+        return lab[::-1]
+    return None
+
+
+def member_support(rec):
+    """supporting reads of one caller record (1 when the caller does not report it)"""
+    sup = caller_metrics(rec)["support_reads"]
+    if sup is None:
+        v = rec["info"].get("SUPP_READS")  # Severus: total first, then per haplotype
+        sup = to_num(str(v).split(":")[0]) if isinstance(v, str) else None
+    return sup if sup else 1
+
+
+def strand_support(ev, members):
+    """{orientation label (in the frame of the event): supporting reads summed over the callers that state it}"""
+    out = {}
+    for r in members.values():
+        lab = member_strands(r, ev)
+        if lab:
+            out[lab] = out.get(lab, 0) + member_support(r)
+    return out
+
+
+def event_strands(ev, members):
+    """-> (label or None, note). From the callers that state an orientation (breakend ALT / STRANDS); callers that disagree ->
+    the orientation with the most supporting reads (a tie gives no label). The merged record is used only as a fallback,
+    DEL / DUP by their type."""
+    sup = strand_support(ev, members)
+    if len(sup) == 1:
+        return next(iter(sup)), ""
+    if len(sup) > 1:
+        ranked = sorted(sup.items(), key=lambda kv: -kv[1])
+        txt = ", ".join("%s: %d reads" % kv for kv in ranked)
+        if ranked[0][1] > ranked[1][1]:
+            return ranked[0][0], "callers disagree on the orientation (%s); the better supported one is used" % txt
+        return None, "callers disagree on the orientation with equal support (%s)" % txt
+    st = ev["info"].get("STRANDS")
+    if st in LABELS:
+        return st, ""
+    if ev["svtype"] == "DEL":
+        return "+-", ""
+    if ev["svtype"] == "DUP":
+        return "-+", ""
+    return None, ""
+
+
+def fusion_sides(label, strand1, strand2):
+    """-> (1, '') if the gene of breakpoint 1 is the 5' partner, (2, '') if it is the 3' partner of the gene of breakpoint 2,
+    (0, note) when no sense fusion results (both retained parts are 5' ends or both 3' ends) or the orientation is unknown"""
+    if label not in LABELS or strand1 not in ("+", "-") or strand2 not in ("+", "-"):
+        return 0, ""
+    head = lambda side, st: (side == "+" and st == "+") or (side == "-" and st == "-")  # retained part contains the gene start
+    h1, h2 = head(label[0], strand1), head(label[1], strand2)
+    if h1 and not h2:
+        return 1, ""
+    if h2 and not h1:
+        return 2, ""
+    return 0, "retained parts are both 5' ends" if h1 else "retained parts are both 3' ends"
+
+
+# ----------------------------------------------------------------------------
 # refGene annotation (UCSC refGene.txt, genePred-ext columns)
 # ----------------------------------------------------------------------------
 class RefGene:
@@ -374,7 +476,10 @@ DOC = OrderedDict([
     ("max_support_reads", "Highest number of supporting reads reported by any caller."),
     ("<caller>_GT / _support_reads / _depth / _VAF / _QUAL / _FILTER / _id", "Per-caller genotype, supporting reads, depth, variant allele fraction, quality, filter and original record ID."),
     ("bp1_* / bp2_*", "UCSC refGene annotation of each breakpoint: gene, transcript (NM_/NR_), exon/intron number, strand, other overlapping genes."),
-    ("gene_fusion_like / fusion_description", "yes when the two breakpoints fall in two different genes (e.g. 'GENEA(NM_..,intron 3/10) :: GENEB(NM_..,exon 2/8)')."),
+    ("gene_fusion_like / fusion_description", "yes when the two breakpoints fall in two different genes (e.g. 'GENEA(NM_..,intron 3/10) :: GENEB(NM_..,exon 2/8)'); the description lists the 5' partner first when the orientation is known (see fusion_direction), otherwise in breakpoint order."),
+    ("junction_strands", "Which sides of the two breakpoints are joined, two characters (first breakpoint first): '+' = the sequence left of the breakpoint is part of the junction, '-' = the sequence right of it. From the callers that state an orientation (breakend ALT, STRANDS); DEL = +-, DUP = -+. Empty when no caller states it."),
+    ("junction_strands_support", "Supporting reads reported by the callers for each orientation, e.g. '+-:2,-+:76'. The fusion figure adds the reads of the alignments (split-read votes at both breakpoints) and shows the orientation with the highest total."),
+    ("fusion_direction / fusion_5p_gene / fusion_3p_gene / fusion_note", "Direction of the gene fusion read from junction_strands and the gene strands: the 5' partner (keeps its gene start) and the 3' partner, e.g. 'BCR::ABL1'. The two junctions of a balanced translocation are two events with opposite directions. Empty when no sense fusion results (fusion_note: both retained parts are 5' or both 3' ends) or the orientation is unknown (genes are then listed in breakpoint order in fusion_description)."),
     ("bp1_target / bp2_target / in_target / one_end_off_target", "Overlap of the breakpoints with the target BED. one_end_off_target = yes when exactly one end is inside the panel (typical for Cas9 enrichment: partner lies elsewhere in the genome)."),
     ("AnnotSV columns", "Everything AnnotSV reports for the SV (ACMG class, ranking score, gene/exon overlap, pLI, ClinGen, gnomAD-SV, DGV, ...), 'full' mode, one row per SV."),
     ("annotsv_gene_split", "Gene|transcript|location summary from AnnotSV 'split' mode (one entry per overlapped transcript)."),
@@ -527,6 +632,22 @@ def main():
         row["fusion_description"] = (
             "%s(%s,%s) :: %s(%s,%s)" % (row["bp1_gene"], row["bp1_transcript"], row["bp1_feature"],
                                         row["bp2_gene"], row["bp2_transcript"], row["bp2_feature"]) if fl else "")
+        # orientation of the junction and fusion direction (5' -> 3'), from the callers that state an orientation
+        lab, lab_note = event_strands(ev, members)
+        row["junction_strands"] = lab or ""
+        row["junction_strands_support"] = ",".join("%s:%d" % kv for kv in sorted(strand_support(ev, members).items()))
+        if lab and not row["bnd_orientation"] and (ev["svtype"] in ("BND", "TRA") or ev["chrom"] != ev["chr2"]):
+            row["bnd_orientation"] = make_alt(lab, "N", ev["chr2"], ev["pos2"])
+        side, fnote = fusion_sides(lab, row["bp1_strand"], row["bp2_strand"]) if fl else (0, "")
+        names12 = [(row["bp1_gene"], row["bp1_transcript"], row["bp1_feature"]), (row["bp2_gene"], row["bp2_transcript"], row["bp2_feature"])]
+        row["fusion_5p_gene"] = row["fusion_3p_gene"] = row["fusion_direction"] = ""
+        if side:
+            five, three = names12 if side == 1 else names12[::-1]
+            row["fusion_5p_gene"], row["fusion_3p_gene"] = five[0], three[0]
+            row["fusion_direction"] = "%s::%s" % (five[0], three[0])
+            row["fusion_description"] = "%s(%s,%s) :: %s(%s,%s)" % (five + three)
+        row["fusion_note"] = "; ".join(x for x in (fnote, lab_note if fl else "") if x) or (
+            "orientation not determined, genes listed in breakpoint order" if fl and not lab else "")
         t1, t2 = bool(row["bp1_target"]), bool(row["bp2_target"])
         row["in_target"] = "yes" if (t1 or t2) else ("no" if targets.by_chrom else "")
         row["one_end_off_target"] = "yes" if (t1 != t2 and ev["svtype"] != "INS" and (ev["chr2"], ev["pos2"]) != (ev["chrom"], ev["pos"])) else "no"
@@ -582,7 +703,7 @@ def main():
         return "TRA" if (r["svtype"] in ("BND", "TRA") or r["chrom"] != r["chr2"]) else r["svtype"]
 
     # columns shown in the interactive HTML table (the Excel sheet keeps all columns)
-    html_cols = [h for h in cols_front + ["gene_fusion_like", "fusion_description"] if h in header]
+    html_cols = [h for h in cols_front + ["gene_fusion_like", "fusion_direction", "fusion_description"] if h in header]
     eligible = [r for r in rows if r["num_callers"] >= a.min_callers]
     selections = OrderedDict([("ALL", eligible[: a.top_n])])
     for g in [x.strip().upper() for x in a.groups.split(",") if x.strip()]:
