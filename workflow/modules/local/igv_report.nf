@@ -34,6 +34,8 @@ process IGV_REPORT {
     def cut_track = has_cuts ? """{"name": "Cas9 cuts", "url": "$cut_bed", "format": "bed", "delimiter": "\\t", "type": "annotation", "displayMode": "EXPANDED", "order": 2},""" : ''
     def cut_arg   = has_cuts ? "--cuts $cut_bed" : ''
     def dom_arg   = domains_bed.name != 'NO_DOMAINS' ? "--domains $domains_bed" : ''
+    def diag_on   = !params.containsKey('sv_reads_diagram') || params.sv_reads_diagram
+    def diag_arg  = diag_on ? "--diagrams ${meta.id}.reads_diagram.json" : ''
     """
     # only reads with breakpoint evidence (downsampled if many) go into the HTML -> small files
     sv_support_bam.py \\
@@ -59,6 +61,18 @@ process IGV_REPORT {
         --min-insert ${params.igv_min_insert ?: 5} \\
         $cut_arg \\
         --out ${meta.id}.split_svgs.json
+
+    # supplementary-reads diagram: reads aligned on the junction, grouped by orientation, gene/exon strip, consensus row
+    if [ "${diag_on}" = "true" ]; then
+        sv_reads_diagram.py \\
+            --bam ${meta.id}.sv_support.bam \\
+            --rows *.top_events.*.rows.json \\
+            --refgene $refgene_bed \\
+            --tol ${params.igv_bp_tol ?: 300} \\
+            --max-reads ${params.sv_diagram_max_reads ?: 5} \\
+            --min-insert ${params.igv_min_insert ?: 5} \\
+            --out ${meta.id}.reads_diagram.json
+    fi
 
     # ProteinPaint-style fusion protein figures (gene-fusion-like events): shown in the HTML and written as SVG files
     sv_fusion_figure.py \\
@@ -96,7 +110,7 @@ process IGV_REPORT {
                 --title "${meta.id} - SV review (\$g)" \\
                 --output raw.\$g.html \\
                 $args
-            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json --fusions ${meta.id}.fusion_svgs.json $cut_arg --out \$out
+            sv_igv_postprocess.py --html raw.\$g.html --rows \$rows --svgs ${meta.id}.split_svgs.json $diag_arg --fusions ${meta.id}.fusion_svgs.json $cut_arg --out \$out
             rm raw.\$g.html
         else
             echo "<html><body><h3>${meta.id}: no \$g structural variants to show (selection: igv_min_callers=${params.igv_min_callers}, igv_groups)</h3></body></html>" > \$out

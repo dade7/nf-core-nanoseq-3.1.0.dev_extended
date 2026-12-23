@@ -745,6 +745,16 @@
                     "default": true,
                     "description": "Before the Jasmine merge: common orientation label for translocations of all callers, taken from close oriented calls for dysgu/DeBreak (SV_TRA_ORIENT)."
                 },
+                "sv_reads_diagram": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Supplementary-reads diagram in the HTML review reports: reads aligned on the junction, grouped by orientation, with a schematic gene/exon strip (sv_reads_diagram.py)."
+                },
+                "sv_diagram_max_reads": {
+                    "type": "integer",
+                    "default": 5,
+                    "description": "Example reads drawn per orientation group in the supplementary-reads diagram (the consensus row always uses all reads of the group)."
+                },
                 "container_jasmine": {
                     "type": "string",
                     "description": "Pinned container image for Jasmine."
