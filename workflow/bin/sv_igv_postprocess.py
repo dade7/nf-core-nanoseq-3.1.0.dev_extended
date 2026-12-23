@@ -14,14 +14,34 @@ import re
 import sys
 
 
-SPLIT_BLOCK = '''<div id="splitReadView" style="margin:8px 4px;border:1px solid #ccc;padding:6px;overflow-x:auto">
-<b>Split-read view</b> (click a row of the table; reads that span both breakpoints are drawn as one row, aligned parts coloured, thin line = read bases that fit neither gene)
-<div id="splitReadSvg" style="margin-top:4px">no data for this event</div></div>
+SPLIT_BLOCK = '''<div id="splitReadView" style="margin:8px 4px">
+<details open style="border:1px solid #ccc;padding:6px;margin-bottom:6px;overflow-x:auto">
+<summary style="cursor:pointer;font-weight:bold">Split-read view</summary>
+<div style="color:#555;font-size:12px;margin-top:2px">click a row of the table; reads that span both breakpoints are drawn as one row, aligned parts coloured, thin line = read bases that fit neither gene</div>
+<div id="splitReadSvg" style="margin-top:4px">no data for this event</div></details>
+<details open id="readsDiagramBox" style="border:1px solid #ccc;padding:6px;margin-bottom:6px;overflow-x:auto">
+<summary style="cursor:pointer;font-weight:bold">Supplementary reads diagram</summary>
+<div style="color:#555;font-size:12px;margin-top:2px">reads aligned on the junction, grouped by orientation; gene strip schematic</div>
+<div id="readsDiagramSvg" style="margin-top:4px"></div></details>
+<details open id="fusionBox" style="border:1px solid #ccc;padding:6px;margin-bottom:6px;overflow-x:auto">
+<summary style="cursor:pointer;font-weight:bold">Fusion protein view</summary>
+<div style="color:#555;font-size:12px;margin-top:2px">5' partner on top; black = retained part; domains from UniProt</div>
+<div id="fusionSvg" style="margin-top:4px"></div></details>
+</div>
 <script type="text/javascript">
 (function () {
-  const svgs = %s;
-  function show(id) { document.getElementById("splitReadSvg").innerHTML = svgs[id] || "No split-read view for this event (e.g. single-locus insertion)."; }
-  const keys = Object.keys(svgs);
+  const split = __SPLIT__, diag = __DIAG__, fus = __FUS__;
+  function fill(boxId, svgId, svg) {
+    const box = document.getElementById(boxId);
+    if (box) { box.style.display = svg ? "" : "none"; }
+    document.getElementById(svgId).innerHTML = svg || "";
+  }
+  function show(id) {
+    document.getElementById("splitReadSvg").innerHTML = split[id] || "No split-read view for this event (e.g. single-locus insertion).";
+    fill("readsDiagramBox", "readsDiagramSvg", diag[id]);
+    fill("fusionBox", "fusionSvg", fus[id]);
+  }
+  const keys = Object.keys(split).concat(Object.keys(diag), Object.keys(fus));
   if (keys.length) { show(keys[0]); }
   document.addEventListener("click", function (e) {
     const row = e.target.closest ? e.target.closest("#tableSelectorDiv .tabulator-row") : null;
@@ -92,19 +112,12 @@ def main():
             sys.stderr.write("Cas9 cut track: %d session(s) now carry all %d cut sites\n" % (n, len(lines)))
         else:
             sys.stderr.write("sessionDictionary not found - cut track limited to the event windows\n")
-    svgs = json.load(open(a.svgs)) if a.svgs else {}
-    if a.diagrams:
-        for eid, dsvg in json.load(open(a.diagrams)).items():
-            svgs[eid] = (svgs.get(eid) or "") + (
-                '<div style="margin-top:10px;border-top:1px solid #ccc;padding-top:6px"><b>Supplementary reads diagram</b> '
-                '(reads aligned on the junction, grouped by orientation; gene strip schematic)</div>' + dsvg)
-    if a.fusions:
-        for eid, fsvg in json.load(open(a.fusions)).items():
-            svgs[eid] = (svgs.get(eid) or "") + (
-                '<div style="margin-top:10px;border-top:1px solid #ccc;padding-top:6px"><b>Fusion protein view</b> '
-                '(5\' partner on top; black = retained part; domains from UniProt)</div>' + fsvg)
-    if svgs:
-        block = SPLIT_BLOCK % json.dumps(svgs).replace("</", "<\\/")
+    split = json.load(open(a.svgs)) if a.svgs else {}
+    diag = json.load(open(a.diagrams)) if a.diagrams else {}
+    fus = json.load(open(a.fusions)) if a.fusions else {}
+    if split or diag or fus:
+        esc = lambda d: json.dumps(d).replace("</", "<\\/")
+        block = SPLIT_BLOCK.replace("__SPLIT__", esc(split)).replace("__DIAG__", esc(diag)).replace("__FUS__", esc(fus))
         marker = '<div id="igvContainer">'
         if marker in html:
             html = html.replace(marker, block + marker, 1)

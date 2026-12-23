@@ -348,7 +348,7 @@ def make_svg(ev, bam, tbx, tol, max_reads, min_insert, max_span, far):
             y += 40
     height = y + 36
     # header + axis (drawn first in the output)
-    s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="100%%" font-family="Helvetica,Arial,sans-serif" font-size="11">' % (W, height))
+    s.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="70%%" font-family="Helvetica,Arial,sans-serif" font-size="11">' % (W, height))
     s.append('<rect width="100%" height="100%" fill="white"/>')
     s.append('<text x="8" y="16" font-size="13" font-weight="bold">%s  %s  %s:%s (blue)  →  %s:%s (orange)</text>'
              % (escape(ev["event_id"]), escape(str(ev["svtype"])), escape(c1), fmt(p1), escape(c2), fmt(p2)))
