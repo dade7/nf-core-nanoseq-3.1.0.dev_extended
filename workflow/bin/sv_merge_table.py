@@ -219,6 +219,27 @@ def event_strands(ev, members):
     return None, ""
 
 
+def swap_breakpoints(row):
+    """Write an interchromosomal event from the other end: the 5' partner becomes breakpoint 1 (table, IGV panels and the fusion
+    figure then show the same order). Orientation labels are reversed accordingly; the event itself is unchanged."""
+    old_pos, old_pos2 = row["pos"], row["pos2"]
+    pairs = [("chrom", "chr2"), ("pos", "pos2")] + [("bp1_" + x, "bp2_" + x) for x in
+                                                     ("gene", "transcript", "feature", "strand", "other_genes", "target")]
+    for k1, k2 in pairs:
+        row[k1], row[k2] = row[k2], row[k1]
+    if row["junction_strands"]:
+        row["junction_strands"] = row["junction_strands"][::-1]
+    if row["junction_strands_support"]:
+        row["junction_strands_support"] = ",".join(
+            sorted("%s:%s" % (kv.split(":")[0][::-1], kv.split(":")[1]) for kv in row["junction_strands_support"].split(",")))
+    if row["end"] == old_pos2:
+        row["end"] = row["pos2"]
+    elif row["end"] == old_pos:
+        row["end"] = row["pos"]
+    if row["junction_strands"]:
+        row["bnd_orientation"] = make_alt(row["junction_strands"], "N", row["chr2"], row["pos2"])
+
+
 def fusion_sides(label, strand1, strand2):
     """-> (1, '') if the gene of breakpoint 1 is the 5' partner, (2, '') if it is the 3' partner of the gene of breakpoint 2,
     (0, note) when no sense fusion results (both retained parts are 5' ends or both 3' ends) or the orientation is unknown"""
@@ -477,6 +498,7 @@ DOC = OrderedDict([
     ("<caller>_GT / _support_reads / _depth / _VAF / _QUAL / _FILTER / _id", "Per-caller genotype, supporting reads, depth, variant allele fraction, quality, filter and original record ID."),
     ("bp1_* / bp2_*", "UCSC refGene annotation of each breakpoint: gene, transcript (NM_/NR_), exon/intron number, strand, other overlapping genes."),
     ("gene_fusion_like / fusion_description", "yes when the two breakpoints fall in two different genes (e.g. 'GENEA(NM_..,intron 3/10) :: GENEB(NM_..,exon 2/8)'); the description lists the 5' partner first when the orientation is known (see fusion_direction), otherwise in breakpoint order."),
+    ("bp1 / bp2 order", "Interchromosomal events with a known fusion direction are written from the 5' partner (bp1 = 5' gene, bp2 = 3' gene), so table, IGV panels and fusion figure show the same order. Other events keep the order of the merged call (lower chromosome first). Both junctions of a balanced translocation are separate rows."),
     ("junction_strands", "Which sides of the two breakpoints are joined, two characters (first breakpoint first): '+' = the sequence left of the breakpoint is part of the junction, '-' = the sequence right of it. From the callers that state an orientation (breakend ALT, STRANDS); DEL = +-, DUP = -+. Empty when no caller states it."),
     ("junction_strands_support", "Supporting reads reported by the callers for each orientation, e.g. '+-:2,-+:76'. The fusion figure adds the reads of the alignments (split-read votes at both breakpoints) and shows the orientation with the highest total."),
     ("fusion_direction / fusion_5p_gene / fusion_3p_gene / fusion_note", "Direction of the gene fusion read from junction_strands and the gene strands: the 5' partner (keeps its gene start) and the 3' partner, e.g. 'BCR::ABL1'. The two junctions of a balanced translocation are two events with opposite directions. Empty when no sense fusion results (fusion_note: both retained parts are 5' or both 3' ends) or the orientation is unknown (genes are then listed in breakpoint order in fusion_description)."),
@@ -648,6 +670,8 @@ def main():
             row["fusion_description"] = "%s(%s,%s) :: %s(%s,%s)" % (five + three)
         row["fusion_note"] = "; ".join(x for x in (fnote, lab_note if fl else "") if x) or (
             "orientation not determined, genes listed in breakpoint order" if fl and not lab else "")
+        if side == 2 and ev["chrom"] != ev["chr2"]:   # 5' partner = breakpoint 2 -> show it first (interchromosomal events only)
+            swap_breakpoints(row)
         t1, t2 = bool(row["bp1_target"]), bool(row["bp2_target"])
         row["in_target"] = "yes" if (t1 or t2) else ("no" if targets.by_chrom else "")
         row["one_end_off_target"] = "yes" if (t1 != t2 and ev["svtype"] != "INS" and (ev["chr2"], ev["pos2"]) != (ev["chrom"], ev["pos"])) else "no"
